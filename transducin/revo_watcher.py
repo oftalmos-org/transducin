@@ -322,23 +322,31 @@ def process_opt(
             success = False
 
     # 4. Upload a Orthanc via REST API
+    upload_failed = False
     if do_upload:
         for dcm_p in dcm_paths:
             if dcm_p.exists():
                 ok = _upload_to_orthanc(dcm_p)
                 if not ok:
                     logger.error("  Upload imagen FALLO: %s", dcm_p.name)
+                    upload_failed = True
                     success = False
         if sr_path and sr_path.exists():
             ok = _upload_to_orthanc(sr_path)
             if not ok:
                 logger.error("  Upload SR FALLO: %s", sr_path.name)
+                upload_failed = True
                 success = False
     else:
         logger.info("  Upload omitido (do_upload=False)")
 
-    # 5. Mover .OPT a processed/
-    _move_to_processed(opt_path, cd, do_move=do_move)
+    # 5. Mover .OPT a processed/ — solo si nada falló al subir. Si un upload
+    #    falla (p. ej. 401 por clave cambiada), el .opt se queda en la carpeta
+    #    vigilada para que quede visible como pendiente y pueda reprocesarse.
+    if upload_failed:
+        logger.warning("  Upload incompleto: .opt NO movido a processed/ (queda pendiente).")
+    else:
+        _move_to_processed(opt_path, cd, do_move=do_move)
 
     status = "OK" if success else "PARCIAL"
     logger.info("  Resultado: %s -- %s", status, opt_path.name)
