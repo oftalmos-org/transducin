@@ -40,6 +40,7 @@ from transducin.cirrus_extractor import extract_from_exam as cirrus_extract_from
 from transducin.cirrus_pdf_extractor import extract_from_pdf as cirrus_extract_from_pdf
 from transducin.cirrus_tags import apply_cirrus_study_tags
 from transducin.clinical_data import OCTClinicalData
+from transducin.dicom_text_nulls import clean_dataset as clean_text_nulls
 from transducin.noel_id import dob_from_noel, is_valid_noel
 from transducin.opt_extractor import extract_from_opt
 from transducin.orthanc_client import resolve_study_uid
@@ -174,6 +175,16 @@ def _cstore(dcm_path: Path, retries: int = CSTORE_RETRIES) -> bool:
     except Exception as e:
         logger.error("No se pudo leer %s: %s", dcm_path.name, e)
         return False
+
+    # Red de seguridad (ADR-048): ningún texto público con 0x00 sale hacia Orthanc,
+    # porque DCM4CHEE lo rechaza al reenviar. Idempotente si ya viene limpio.
+    try:
+        cambios = clean_text_nulls(ds)
+    except Exception as e:
+        logger.error("Saneo de texto FALLÓ en %s: %s — C-STORE omitido.", dcm_path.name, e)
+        return False
+    if cambios:
+        logger.info("  Texto con 0x00 saneado en %d atributo(s): %s", sum(cambios.values()), dcm_path.name)
 
     for attempt in range(1, retries + 1):
         try:
@@ -466,10 +477,19 @@ def process_czm_file(
         patient_name: str = ""
         patient_dob: str = ""
         ref_ds = None
+        text_clean = False
         try:
             import re as _re
 
             ref_ds = pydicom.dcmread(str(clean_dcm))
+
+            # ADR-048: el Cirrus escribe el texto como cadena de C (valor + 0x00 +
+            # basura). Se limpia ANTES de leer atributos, sobre los bytes crudos;
+            # también deja limpio ref_ds, que hereda el SR.
+            cambios = clean_text_nulls(ref_ds)
+            text_clean = True
+            if cambios:
+                logger.info("  Texto con 0x00 saneado en %d atributo(s)", sum(cambios.values()))
 
             # PID: conservar solo A-Z0-9, tomar primeros 12 chars
             pid_raw = str(getattr(ref_ds, "PatientID", ""))
@@ -554,7 +574,11 @@ def process_czm_file(
                         patient_dob = dob_from_noel(noel_id)
                     break
 
-        # C-STORE imagen (con tags ya corregidos)
+        if not text_clean:
+            logger.error("  Saneo de texto (ADR-048) no completado: %s", clean_dcm.name)
+            success = False
+
+        # C-STORE imagen (con tags ya corregidos; _cstore vuelve a sanear)
         if do_cstore:
             ok = _cstore(clean_dcm)
             if not ok:
