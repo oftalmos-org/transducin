@@ -53,6 +53,7 @@ import pydicom
 from tqdm import tqdm
 
 from transducin.cirrus_tags import apply_cirrus_study_tags
+from transducin.dicom_text_nulls import clean_dataset as clean_text_nulls
 
 # ── Logging: WARNING+ to stdout (clean CLI), INFO+ to file ──────────────────
 LOG_DIR = Path(__file__).parent / "logs"
@@ -547,20 +548,29 @@ def _process_folder_execute(exam_dir: Path) -> dict:
         # Sanitize StudyDescription on each deobfuscated DICOM before upload,
         # so studies land in Orthanc with clinical labels (OCT Macular OD, etc.)
         # instead of empty tags.  Mirrors hot_folder_watcher.py behavior.
+        # Also strip C-string 0x00 garbage from public text attributes (ADR-048):
+        # DCM4CHEE rejects it when Orthanc forwards. A file that cannot be
+        # cleaned is NOT uploaded.
         dcm_files = sorted(tmp_path.glob("*.dcm"))
         tag_ok = tag_err = 0
+        not_clean: set[Path] = set()
         for dcm in dcm_files:
             try:
                 ds = pydicom.dcmread(str(dcm))
+                clean_text_nulls(ds)
                 apply_cirrus_study_tags(ds)
                 ds.save_as(str(dcm), write_like_original=False)
                 tag_ok += 1
             except Exception:
                 tag_err += 1
+                not_clean.add(dcm)
 
         # Upload deobfuscated DICOMs
         upload_ok = upload_err = 0
         for dcm in dcm_files:
+            if dcm in not_clean:
+                upload_err += 1
+                continue
             try:
                 _orthanc_post_dicom(f"{ORTHANC_BASE}/instances", dcm.read_bytes())
                 upload_ok += 1
