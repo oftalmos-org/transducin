@@ -17,24 +17,41 @@
 # highdicom 0.22.0 (Python 3.9). Esta implementación anticipa su estructura
 # usando los mecanismos disponibles en TID 1500/1501.
 #
-# SNOMED-CT codes usados:
-#   CMT          422453003 — Foveal retinal thickness
-#   ETDRS sector 422399008 — Macular retinal thickness
-#   RNFL         422995006 — Retinal nerve fiber layer thickness
-#   mGCIPL       422455005 — Macular ganglion cell layer thickness
-#   C/D ratio    363932005 — Cup to disc ratio
-#   VCDR         363930007 — Vertical cup to disc ratio
-#   AL           252017007 — Axial length of eye
-#   CCT          397545004 — Corneal thickness measurement
-#   K1           252014009 — Flat corneal meridian curvature
-#   K2           252016006 — Steep corneal meridian curvature
+# Códigos de medición — corregidos tras la auditoría de terminología (ver ADR de
+# terminología del SR). Los que se emitían antes (422453003, 422399008, 422995006,
+# 422455005, 363932005, 363930007, 252017007, 397545004, 252014009, 252016006,
+# 255454004, 255352004) no existen en SNOMED-CT, y 252416005 es «Histopathology test».
+# Los lectores (api.py, verify_sr.py, Gass) siguen aceptando los SR ya guardados.
+#
+# Rejilla ETDRS — LOINC (CID 4285):
+#   Grosor macular central (subcampo central)   LN 57109-1
+#   Anillo interno superior/nasal/inferior/temporal  LN 57110-9/57111-7/57112-5/57113-3
+#   Anillo externo superior/nasal/inferior/temporal  LN 57114-1/57115-8/57116-6/57117-4
+#
+# RNFL — DCM (CID 4283):
+#   Promedio/inferior/superior/temporal/nasal   DCM 131264/131265/131266/131267/131268
+#
+# SNOMED-CT (comprobados contra la edición internacional):
+#   C/D ratio    247225001 — Optic cup/disc ratio
+#   VCDR         370937003 — Vertical cup disc ratio
+#   AL           251692002 — Ocular axial length
+#   CCT          422162007 — Central corneal thickness
+#   K1           699664006 — Keratometry flat power (incluye el radio en mm)
+#   K2           699662005 — Keratometry steep power (incluye el radio en mm)
+#   Procedimiento 700070005 — Optical coherence tomography of retina
+#
+# Calidad de imagen: DCM 111029 — Image Quality Rating
+#
+# mGCIPL no tiene código estándar (Supplement 247 no lo cubre): privado 99OFTALMOS
+#   MGCIPLAVG / MGCIPLSUP / MGCIPLINF / MGCIPLNAS / MGCIPLTEMP
+#   MGCIPLMIN — mínimo foveal, lo único que reporta el PDF de Cirrus
 #
 # Códigos provisionales (99OFTALMOS — pending Supplement 247 / highdicom #406):
 #   Disc area    DISCAREA  (99OFTALMOS) — Optic disc area (mm²)
 #   Rim area     RIMAREA   (99OFTALMOS) — Neuroretinal rim area (mm²)
 #   Cup volume   CUPVOL    (99OFTALMOS) — Optic cup volume (mm³)
 #   ADR-034: HCDR, CUPAREA, CUPDEPMEAN, CUPDEPMAX, DISCDIAMH, DISCDIAMV, CUPDIAMH, CUPDIAMV
-#   En Revo, 363932005 (Cup to disc ratio) = razón de áreas copa/disco (ADR-034).
+#   En Revo, 247225001 (Optic cup/disc ratio) = razón de áreas copa/disco (ADR-034).
 #
 # Anatomic sites (CID 4209):
 #   Fovea centralis  67046006 — FoveaCentralis
@@ -44,7 +61,8 @@
 #
 # Topographic sector modifiers (SNOMED-CT):
 #   Superior  264217000  Inferior  261089000
-#   Nasal     255454004  Temporal  255352004
+#   Nasal y temporal no tienen calificador en SNOMED-CT (los que se usaban no existen):
+#   esos sectores van sin modificador; la dirección la da el código de la medición.
 
 from __future__ import annotations
 
@@ -85,12 +103,27 @@ logger = logging.getLogger(__name__)
 # ── Versión del algoritmo ─────────────────────────────────────────────────────
 from transducin import __version__ as _TRANSDUCIN_VERSION
 
-# ── Medición codes (SNOMED-CT) ────────────────────────────────────────────────
-_CMT_CODE = hd_sr.CodedConcept("422453003", "SCT", "Foveal retinal thickness")
-_ETDRS_CODE = hd_sr.CodedConcept("422399008", "SCT", "Macular retinal thickness")
-_RNFL_CODE = hd_sr.CodedConcept("422995006", "SCT", "Retinal nerve fiber layer thickness")
-_CD_CODE = hd_sr.CodedConcept("363932005", "SCT", "Cup to disc ratio")
-_VCDR_CODE = hd_sr.CodedConcept("363930007", "SCT", "Vertical cup to disc ratio")
+# ── Rejilla ETDRS (LOINC — CID 4285) ──────────────────────────────────────────
+_CMT_CODE = hd_sr.CodedConcept("57109-1", "LN", "Macular Grid.Center Subfield Thickness")
+_ETDRS_INNER_SUP = hd_sr.CodedConcept("57110-9", "LN", "Macular Grid.Inner Superior Subfield Thickness")
+_ETDRS_INNER_NAS = hd_sr.CodedConcept("57111-7", "LN", "Macular Grid.Inner Nasal Subfield Thickness")
+_ETDRS_INNER_INF = hd_sr.CodedConcept("57112-5", "LN", "Macular Grid.Inner Inferior Subfield Thickness")
+_ETDRS_INNER_TEMP = hd_sr.CodedConcept("57113-3", "LN", "Macular Grid.Inner Temporal Subfield Thickness")
+_ETDRS_OUTER_SUP = hd_sr.CodedConcept("57114-1", "LN", "Macular Grid.Outer Superior Subfield Thickness")
+_ETDRS_OUTER_NAS = hd_sr.CodedConcept("57115-8", "LN", "Macular Grid.Outer Nasal Subfield Thickness")
+_ETDRS_OUTER_INF = hd_sr.CodedConcept("57116-6", "LN", "Macular Grid.Outer Inferior Subfield Thickness")
+_ETDRS_OUTER_TEMP = hd_sr.CodedConcept("57117-4", "LN", "Macular Grid.Outer Temporal Subfield Thickness")
+
+# ── RNFL (DCM — CID 4283) ─────────────────────────────────────────────────────
+_RNFL_AVG_CODE = hd_sr.CodedConcept("131264", "DCM", "RNFL average thickness")
+_RNFL_INFERIOR_CODE = hd_sr.CodedConcept("131265", "DCM", "RNFL inferior sector thickness")
+_RNFL_SUPERIOR_CODE = hd_sr.CodedConcept("131266", "DCM", "RNFL superior sector thickness")
+_RNFL_TEMPORAL_CODE = hd_sr.CodedConcept("131267", "DCM", "RNFL temporal sector thickness")
+_RNFL_NASAL_CODE = hd_sr.CodedConcept("131268", "DCM", "RNFL nasal sector thickness")
+
+# ── Disco óptico (SNOMED-CT) ──────────────────────────────────────────────────
+_CD_CODE = hd_sr.CodedConcept("247225001", "SCT", "Optic cup/disc ratio")
+_VCDR_CODE = hd_sr.CodedConcept("370937003", "SCT", "Vertical cup disc ratio")
 # Provisional — coding scheme privado 99OFTALMOS (CS ≤16 chars, sin hyphens)
 # Registrado via CodingSchemeIdentificationSequence. Actualizar con Supp247.
 _DISC_AREA_CODE = hd_sr.CodedConcept("DISCAREA", PRIVATE_SCHEME, "Optic disc area")
@@ -105,12 +138,28 @@ _DISC_DIAM_H_CODE = hd_sr.CodedConcept("DISCDIAMH", PRIVATE_SCHEME, "Optic disc 
 _DISC_DIAM_V_CODE = hd_sr.CodedConcept("DISCDIAMV", PRIVATE_SCHEME, "Optic disc vertical diameter")
 _CUP_DIAM_H_CODE = hd_sr.CodedConcept("CUPDIAMH", PRIVATE_SCHEME, "Optic cup horizontal diameter")
 _CUP_DIAM_V_CODE = hd_sr.CodedConcept("CUPDIAMV", PRIVATE_SCHEME, "Optic cup vertical diameter")
-_GCLIPL_CODE = hd_sr.CodedConcept("422455005", "SCT", "Macular ganglion cell layer thickness")
-_AL_CODE = hd_sr.CodedConcept("252017007", "SCT", "Axial length of eye")
-_CCT_CODE = hd_sr.CodedConcept("397545004", "SCT", "Corneal thickness measurement")
-_K1_CODE = hd_sr.CodedConcept("252014009", "SCT", "Flat corneal meridian curvature")
-_K2_CODE = hd_sr.CodedConcept("252016006", "SCT", "Steep corneal meridian curvature")
-_SQI_CODE = hd_sr.CodedConcept("113061", "DCM", "Signal to Noise Ratio")
+# mGCIPL — sin código SNOMED/LOINC/DCM (Supplement 247 no lo cubre): privado 99OFTALMOS.
+# El significado usa «mGCIPL» abreviado: Code Meaning es LO, máximo 64 caracteres.
+_GCLIPL_AVG_CODE = hd_sr.CodedConcept("MGCIPLAVG", PRIVATE_SCHEME, "mGCIPL average thickness")
+_GCLIPL_SUPERIOR_CODE = hd_sr.CodedConcept("MGCIPLSUP", PRIVATE_SCHEME, "mGCIPL superior sector thickness")
+_GCLIPL_INFERIOR_CODE = hd_sr.CodedConcept("MGCIPLINF", PRIVATE_SCHEME, "mGCIPL inferior sector thickness")
+_GCLIPL_NASAL_CODE = hd_sr.CodedConcept("MGCIPLNAS", PRIVATE_SCHEME, "mGCIPL nasal sector thickness")
+_GCLIPL_TEMPORAL_CODE = hd_sr.CodedConcept("MGCIPLTEMP", PRIVATE_SCHEME, "mGCIPL temporal sector thickness")
+# El PDF de Cirrus («Ganglion Cell OU Analysis») solo reporta el mGCIPL mínimo foveal, no un
+# promedio de sector (cirrus_pdf_extractor._extract_ganglion lo guarda en global_avg). Son dos
+# magnitudes distintas: con vendor zeiss_cirrus ese valor sale como MGCIPLMIN, no MGCIPLAVG.
+_GCLIPL_MIN_CODE = hd_sr.CodedConcept("MGCIPLMIN", PRIVATE_SCHEME, "mGCIPL minimum thickness (fovea)")
+
+# ── Biometría (SNOMED-CT) ─────────────────────────────────────────────────────
+_AL_CODE = hd_sr.CodedConcept("251692002", "SCT", "Ocular axial length")
+_CCT_CODE = hd_sr.CodedConcept("422162007", "SCT", "Central corneal thickness")
+_K1_CODE = hd_sr.CodedConcept("699664006", "SCT", "Keratometry flat power")
+_K2_CODE = hd_sr.CodedConcept("699662005", "SCT", "Keratometry steep power")
+
+_SQI_CODE = hd_sr.CodedConcept("111029", "DCM", "Image Quality Rating")
+# TODO: DCM 111029 se define con rango 0-100 y unidad «%» (PS3.16 TID 2120). El SQI de
+# Transducin sigue saliendo en su escala propia 0-1 con UCUM «1»: código correcto, rango no
+# conforme. Reescalar exige volver a correr el corpus de validación; no se hace aquí.
 # Evaluación cualitativa de calidad (DCM 111069)
 _SQI_QUALITY_NAME = hd_sr.CodedConcept("SQIEVAL", PRIVATE_SCHEME, "SQI Quality Evaluation")
 _SQI_QUALITY_CODE = hd_sr.CodedConcept("111069", "DCM", "Image quality is suboptimal")
@@ -120,7 +169,7 @@ _SQI_QUALITY_CODE = hd_sr.CodedConcept("111069", "DCM", "Image quality is subopt
 _SQI_WARN_THRESHOLD = float(os.environ.get("TRANSDUCIN_SQI_MIN_WARN", "6")) / 10.0
 
 # Procedimiento reportado
-_OCT_PROC = hd_sr.CodedConcept("252416005", "SCT", "Optical coherence tomography of retina")
+_OCT_PROC = hd_sr.CodedConcept("700070005", "SCT", "Optical coherence tomography of retina")
 
 # Unidades UCUM
 _UM = hd_sr.CodedConcept("um", "UCUM", "micrometer")
@@ -142,37 +191,37 @@ _LAT_LEFT = hd_sr.CodedConcept("7771000", "SCT", "Left")
 # ── Modificadores topográficos de sector (SNOMED-CT) ─────────────────────────
 _MOD_SUPERIOR = hd_sr.CodedConcept("264217000", "SCT", "Superior")
 _MOD_INFERIOR = hd_sr.CodedConcept("261089000", "SCT", "Inferior")
-_MOD_NASAL = hd_sr.CodedConcept("255454004", "SCT", "Nasal")
-_MOD_TEMPORAL = hd_sr.CodedConcept("255352004", "SCT", "Temporal")
+# Nasal y temporal van sin modificador: SNOMED-CT no tiene ese calificador y los códigos que
+# se usaban no existen. La dirección queda en el código de la medición (uno por sector).
 
 # ── Tablas de sectores ────────────────────────────────────────────────────────
 # (atributo OCTClinicalData, label, código de medición, modificador topográfico)
 _ETDRS_SECTORS = [
     ("C", "Center 1mm fovea", _CMT_CODE, None),
-    ("S1", "Superior inner 3mm", _ETDRS_CODE, _MOD_SUPERIOR),
-    ("N1", "Nasal inner 3mm", _ETDRS_CODE, _MOD_NASAL),
-    ("I1", "Inferior inner 3mm", _ETDRS_CODE, _MOD_INFERIOR),
-    ("T1", "Temporal inner 3mm", _ETDRS_CODE, _MOD_TEMPORAL),
-    ("S2", "Superior outer 6mm", _ETDRS_CODE, _MOD_SUPERIOR),
-    ("N2", "Nasal outer 6mm", _ETDRS_CODE, _MOD_NASAL),
-    ("I2", "Inferior outer 6mm", _ETDRS_CODE, _MOD_INFERIOR),
-    ("T2", "Temporal outer 6mm", _ETDRS_CODE, _MOD_TEMPORAL),
+    ("S1", "Superior inner 3mm", _ETDRS_INNER_SUP, _MOD_SUPERIOR),
+    ("N1", "Nasal inner 3mm", _ETDRS_INNER_NAS, None),
+    ("I1", "Inferior inner 3mm", _ETDRS_INNER_INF, _MOD_INFERIOR),
+    ("T1", "Temporal inner 3mm", _ETDRS_INNER_TEMP, None),
+    ("S2", "Superior outer 6mm", _ETDRS_OUTER_SUP, _MOD_SUPERIOR),
+    ("N2", "Nasal outer 6mm", _ETDRS_OUTER_NAS, None),
+    ("I2", "Inferior outer 6mm", _ETDRS_OUTER_INF, _MOD_INFERIOR),
+    ("T2", "Temporal outer 6mm", _ETDRS_OUTER_TEMP, None),
 ]
 
 _RNFL_SECTORS = [
-    ("global_avg", "RNFL global average", _RNFL_CODE, None),
-    ("superior", "RNFL superior sector", _RNFL_CODE, _MOD_SUPERIOR),
-    ("inferior", "RNFL inferior sector", _RNFL_CODE, _MOD_INFERIOR),
-    ("nasal", "RNFL nasal sector", _RNFL_CODE, _MOD_NASAL),
-    ("temporal", "RNFL temporal sector", _RNFL_CODE, _MOD_TEMPORAL),
+    ("global_avg", "RNFL global average", _RNFL_AVG_CODE, None),
+    ("superior", "RNFL superior sector", _RNFL_SUPERIOR_CODE, _MOD_SUPERIOR),
+    ("inferior", "RNFL inferior sector", _RNFL_INFERIOR_CODE, _MOD_INFERIOR),
+    ("nasal", "RNFL nasal sector", _RNFL_NASAL_CODE, None),
+    ("temporal", "RNFL temporal sector", _RNFL_TEMPORAL_CODE, None),
 ]
 
 _GCLIPL_SECTORS = [
-    ("global_avg", "mGCIPL global average", _GCLIPL_CODE, None),
-    ("superior", "mGCIPL superior sector", _GCLIPL_CODE, _MOD_SUPERIOR),
-    ("inferior", "mGCIPL inferior sector", _GCLIPL_CODE, _MOD_INFERIOR),
-    ("nasal", "mGCIPL nasal sector", _GCLIPL_CODE, _MOD_NASAL),
-    ("temporal", "mGCIPL temporal sector", _GCLIPL_CODE, _MOD_TEMPORAL),
+    ("global_avg", "mGCIPL global average", _GCLIPL_AVG_CODE, None),
+    ("superior", "mGCIPL superior sector", _GCLIPL_SUPERIOR_CODE, _MOD_SUPERIOR),
+    ("inferior", "mGCIPL inferior sector", _GCLIPL_INFERIOR_CODE, _MOD_INFERIOR),
+    ("nasal", "mGCIPL nasal sector", _GCLIPL_NASAL_CODE, None),
+    ("temporal", "mGCIPL temporal sector", _GCLIPL_TEMPORAL_CODE, None),
 ]
 
 
@@ -299,6 +348,8 @@ def _build_macular_group(
         for attr, label, code, mod in _GCLIPL_SECTORS:
             val = getattr(data.gcl_ipl, attr, None)
             if val is not None:
+                if attr == "global_avg" and data.vendor == "zeiss_cirrus":
+                    code, label = _GCLIPL_MIN_CODE, "foveal minimum"
                 measurements.append(
                     _measurement(
                         code,
@@ -376,7 +427,7 @@ def _build_peripapillary_group(
                 finding_sites=[_finding_site(_SITE_OPTIC_HEAD, lat)],
             )
         )
-    # Vertical C/D ratio (VCDR) — SNOMED-CT 363930007
+    # Vertical C/D ratio (VCDR) — SNOMED-CT 370937003
     if data.vcdr is not None:
         measurements.append(
             _measurement(
@@ -852,16 +903,16 @@ if __name__ == "__main__":
         check("PatientID en disco", sr1r.PatientID == "GHSI20000101")
         check("ContentSequence OK", hasattr(sr1r, "ContentSequence") and len(sr1r.ContentSequence) > 0)
 
-        cmt_vals = find_values(sr1r, "422453003")
+        cmt_vals = find_values(sr1r, "57109-1")
         check("CMT 245.5 µm en SR", 245.5 in cmt_vals, f"encontrados: {cmt_vals}")
 
-        etdrs_vals = find_values(sr1r, "422399008")
+        etdrs_vals = [v for c in ("57110-9", "57111-7", "57112-5", "57113-3") for v in find_values(sr1r, c)]
         check("ETDRS sectores presentes", len(etdrs_vals) >= 4, f"n={len(etdrs_vals)}")
 
-        rnfl_vals = find_values(sr1r, "422995006")
+        rnfl_vals = find_values(sr1r, "131264")
         check("mRNFL global 95.3", 95.3 in rnfl_vals, f"encontrados: {rnfl_vals}")
 
-        gclipl_vals = find_values(sr1r, "422455005")
+        gclipl_vals = find_values(sr1r, "MGCIPLAVG")
         check("mGCIPL global 78.0", 78.0 in gclipl_vals, f"encontrados: {gclipl_vals}")
 
         # ── Test 2: optic nerve (peripapillar RNFL) ───────────────────────
@@ -869,14 +920,14 @@ if __name__ == "__main__":
         sr2 = build_sr(cd_onh, output_path=out2)
         sr2r = pydicom.dcmread(str(out2))
 
-        prnfl_vals = find_values(sr2r, "422995006")
+        prnfl_vals = [v for c in ("131264", "131265", "131266", "131267", "131268") for v in find_values(sr2r, c)]
         check("pRNFL global 107.0", 107.0 in prnfl_vals, f"encontrados: {prnfl_vals}")
         check("pRNFL sectores S/I/N/T", len(prnfl_vals) >= 4, f"n={len(prnfl_vals)}")
 
-        cd_vals = find_values(sr2r, "363932005")
+        cd_vals = find_values(sr2r, "247225001")
         check("C/D ratio 0.35", 0.35 in cd_vals, f"encontrados: {cd_vals}")
 
-        vcdr_vals = find_values(sr2r, "363930007")
+        vcdr_vals = find_values(sr2r, "370937003")
         check("VCDR 0.28", 0.28 in vcdr_vals, f"encontrados: {vcdr_vals}")
 
         disc_vals = find_values(sr2r, "DISCAREA")
@@ -893,7 +944,7 @@ if __name__ == "__main__":
         sr3c = build_sr(cd_circle, output_path=out3c)
         sr3cr = pydicom.dcmread(str(out3c))
 
-        circle_vals = find_values(sr3cr, "422995006")
+        circle_vals = [v for c in ("131264", "131265", "131266", "131267", "131268") for v in find_values(sr3cr, c)]
         check("circle pRNFL global 98.0", 98.0 in circle_vals, f"encontrados: {circle_vals}")
         check("circle pRNFL sectores S/I/N/T", len(circle_vals) >= 4, f"n={len(circle_vals)}")
 
@@ -902,10 +953,10 @@ if __name__ == "__main__":
         sr3 = build_sr(cd_bio, output_path=out3)
         sr3r = pydicom.dcmread(str(out3))
 
-        al_vals = find_values(sr3r, "252017007")
+        al_vals = find_values(sr3r, "251692002")
         check("AL 23.45 mm en SR", any(abs(v - 23.45) < 0.01 for v in al_vals), f"encontrados: {al_vals}")
 
-        cct_vals2 = find_values(sr3r, "397545004")
+        cct_vals2 = find_values(sr3r, "422162007")
         check("CCT 0.545 mm en SR", any(abs(v - 0.545) < 0.001 for v in cct_vals2), f"encontrados: {cct_vals2}")
 
         # ── Test 5: SR vacío (fundus sin mediciones) ──────────────────────

@@ -129,8 +129,8 @@ def test_sr_emits_each_disc_measure_with_its_own_code():
 
     walk(sr.ContentSequence)
     expected = {
-        "363932005": 0.2,
-        "363930007": 0.5,
+        "247225001": 0.2,
+        "370937003": 0.5,
         "HCDR": 0.4,
         "DISCAREA": 3.2,
         "CUPAREA": 0.64,

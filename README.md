@@ -116,31 +116,36 @@ Los Structured Reports siguen TID 1500/1501 con contexto anatómico completo. Ca
 
 ### Grupo macular
 
-| Medición | Código SCT | Unidad | Sitio |
+| Medición | Código | Unidad | Sitio |
 |---|---|---|---|
-| CMT — Central Macular Thickness | `422453003` | µm | Fovea centralis |
-| ETDRS C (subfield central) | `422453003` | µm | Fovea centralis |
-| ETDRS S1/N1/I1/T1 (anillo 1–3 mm) | `422399008` | µm | Retina + mod. S/N/I/T |
-| ETDRS S2/N2/I2/T2 (anillo 3–6 mm) | `422399008` | µm | Retina + mod. S/N/I/T |
-| mRNFL global y sectores S/I | `422995006` | µm | Retina |
-| mGCIPL global y sectores S/I | `422455005` | µm | Retina |
+| Grosor macular central | LN `57109-1` | µm | Fovea centralis |
+| ETDRS C (subcampo central) | LN `57109-1` | µm | Fovea centralis |
+| ETDRS S1/N1/I1/T1 (anillo 1–3 mm) | LN `57110-9` / `57111-7` / `57112-5` / `57113-3` | µm | Retina |
+| ETDRS S2/N2/I2/T2 (anillo 3–6 mm) | LN `57114-1` / `57115-8` / `57116-6` / `57117-4` | µm | Retina |
+| mRNFL global y sectores | DCM `131264` (global), `131266` S, `131265` I, `131268` N, `131267` T | µm | Retina |
+| mGCIPL global y sectores | 99OFTALMOS `MGCIPLAVG`, `MGCIPLSUP`, `MGCIPLINF`, `MGCIPLNAS`, `MGCIPLTEMP` | µm | Retina |
+| mGCIPL mínimo foveal (solo Cirrus) | 99OFTALMOS `MGCIPLMIN` | µm | Retina |
+| Calidad de imagen (SQI) | DCM `111029` | — | Eye |
 
 ### Grupo peripapillar (scan disco óptico)
 
-| Medición | Código SCT | Unidad | Sitio |
+| Medición | Código | Unidad | Sitio |
 |---|---|---|---|
-| pRNFL global | `422995006` | µm | Optic nerve head |
-| pRNFL S/N/I/T (sectores) | `422995006` | µm | Optic nerve head + mod. |
-| C/D ratio | `363932005` | — | Optic nerve head |
+| pRNFL global | DCM `131264` | µm | Optic nerve head |
+| pRNFL S/I/N/T (sectores) | DCM `131266` / `131265` / `131268` / `131267` | µm | Optic nerve head |
+| C/D ratio | SCT `247225001` | — | Optic nerve head |
+| C/D vertical | SCT `370937003` | — | Optic nerve head |
 
 ### Grupo biometría (scan BMETR)
 
-| Medición | Código SCT | Unidad |
+| Medición | Código | Unidad |
 |---|---|---|
-| Longitud axial (AL) | `252017007` | mm |
-| CCT — grosor corneal central | `397545004` | mm |
-| K1 — queratometría meridiano plano | `252014009` | mm |
-| K2 — queratometría meridiano curvo | `252016006` | mm |
+| Longitud axial (AL) | SCT `251692002` | mm |
+| CCT — grosor corneal central | SCT `422162007` | mm |
+| K1 — queratometría meridiano plano | SCT `699664006` | mm |
+| K2 — queratometría meridiano curvo | SCT `699662005` | mm |
+
+Los sectores superior e inferior llevan además modificador topográfico SNOMED-CT; nasal y temporal no, porque SNOMED-CT no tiene ese calificador. Los SR generados antes de la corrección de terminología usan otros códigos (`422453003`, `422399008`, `422995006`, `363932005`…), que no existen en SNOMED-CT; `api.py`, `verify_sr.py` y Gass leen ambos.
 
 ## Protocolo NOEL
 

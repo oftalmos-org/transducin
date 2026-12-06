@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Validador de DICOM SR TID 1500 generado por sr_builder.py.
-# Verifica estructura, PatientID NOEL, códigos SNOMED-CT
+# Verifica estructura, PatientID NOEL, códigos de medición
 # y confirma llegada a Orthanc via REST API.
 #
 # Uso:
@@ -32,17 +32,19 @@ _SR_SOP_CLASSES = {
     "1.2.840.10008.5.1.4.1.1.88.34": "Comprehensive3DSR",
 }
 
-# Códigos SNOMED-CT esperados en TID 1500 — todos opcionales (WARN si ausentes)
-_EXPECTED_SNOMED = {
-    "422453003": "Foveal retinal thickness (CMT)",
-    "422399008": "Macular retinal thickness (ETDRS)",
-    "422995006": "Retinal nerve fiber layer thickness (RNFL)",
-    "363932005": "Cup to disc ratio",
-    "252017007": "Axial length of eye",
-    "397545004": "Corneal thickness measurement (CCT)",
-    "252014009": "Flat corneal meridian curvature (K1)",
-    "252016006": "Steep corneal meridian curvature (K2)",
-    "422455005": "Macular ganglion cell layer thickness (mGCIPL)",
+# Mediciones esperadas en TID 1500 — todas opcionales (WARN si ausentes).
+# código corregido → (significado, código que se emitía antes de la auditoría de terminología).
+# Un SR ya guardado con el código de antes también pasa.
+_EXPECTED_CODES = {
+    "57109-1": ("Macular Grid.Center Subfield Thickness (CMT)", "422453003"),
+    "57110-9": ("Macular Grid.Inner Superior Subfield Thickness (ETDRS)", "422399008"),
+    "131264": ("RNFL average thickness", "422995006"),
+    "247225001": ("Optic cup/disc ratio", "363932005"),
+    "251692002": ("Ocular axial length", "252017007"),
+    "422162007": ("Central corneal thickness (CCT)", "397545004"),
+    "699664006": ("Keratometry flat power (K1)", "252014009"),
+    "699662005": ("Keratometry steep power (K2)", "252016006"),
+    "MGCIPLAVG": ("mGCIPL average thickness", "422455005"),
 }
 
 _CHECK_ICON = {"PASS": "\033[92m✓ PASS\033[0m", "FAIL": "\033[91m✗ FAIL\033[0m", "WARN": "\033[93m⚠ WARN\033[0m"}
@@ -146,24 +148,27 @@ def verify_sr(dcm_path: str | Path, orthanc_url: str = ORTHANC_URL_DEFAULT) -> l
     else:
         results.append(CheckResult("PatientID formato NOEL", "FAIL", f"'{pid}' no cumple formato XXXX99999999"))
 
-    # ── 5. Códigos SNOMED-CT en ContentSequence ─────────────────────────────
+    # ── 5. Códigos de medición en ContentSequence ───────────────────────────
     found_codes = _find_codes_in_content(ds)
-    has_any_snomed = False
-    for code, meaning in _EXPECTED_SNOMED.items():
+    has_any_code = False
+    for code, (meaning, legacy) in _EXPECTED_CODES.items():
         if code in found_codes:
-            results.append(CheckResult(f"SNOMED {code}", "PASS", meaning))
-            has_any_snomed = True
+            results.append(CheckResult(f"Código {code}", "PASS", meaning))
+            has_any_code = True
+        elif legacy in found_codes:
+            results.append(CheckResult(f"Código {code}", "PASS", f"{meaning} — con el código anterior {legacy}"))
+            has_any_code = True
         else:
             results.append(
-                CheckResult(f"SNOMED {code}", "WARN", f"{meaning} — no presente (puede ser normal si no aplica)")
+                CheckResult(f"Código {code}", "WARN", f"{meaning} — no presente (puede ser normal si no aplica)")
             )
 
-    if not has_any_snomed:
+    if not has_any_code:
         results.append(
-            CheckResult("Al menos 1 código SNOMED-CT", "FAIL", "ContentSequence sin códigos SNOMED esperados")
+            CheckResult("Al menos 1 código de medición", "FAIL", "ContentSequence sin códigos de medición esperados")
         )
     else:
-        results.append(CheckResult("Al menos 1 código SNOMED-CT", "PASS"))
+        results.append(CheckResult("Al menos 1 código de medición", "PASS"))
 
     # ── 6. Consulta Orthanc ─────────────────────────────────────────────────
     sop_uid = str(getattr(ds, "SOPInstanceUID", ""))
@@ -263,8 +268,8 @@ if __name__ == "__main__":
         check("Legible pydicom PASS", status_map.get("Legible con pydicom"), "PASS")
         check("SOPClassUID SR válido PASS", status_map.get("SOPClassUID es SR"), "PASS")
         check("PatientID NOEL PASS", status_map.get("PatientID formato NOEL"), "PASS")
-        check("SNOMED CMT presente", status_map.get("SNOMED 422453003"), "PASS")
-        check("≥1 SNOMED PASS", status_map.get("Al menos 1 código SNOMED-CT"), "PASS")
+        check("Código CMT presente", status_map.get("Código 57109-1"), "PASS")
+        check("≥1 código PASS", status_map.get("Al menos 1 código de medición"), "PASS")
 
         # SR inválido — sin NOEL ID
         bad_cd = OCTClinicalData(noel_id="BAD-ID", study_date="20000101")
