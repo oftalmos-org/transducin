@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed (terminología del SR)
+- Los códigos de medición del SR se corrigen tras auditarlos: los SNOMED-CT que se emitían no existen (y `252416005`, usado como procedimiento, es «Histopathology test»). La rejilla ETDRS pasa a LOINC (`57109-1` a `57117-4`, uno por subcampo), el RNFL a DCM (`131264` a `131268`, uno por sector), C/D, C/D vertical, longitud axial, CCT, K1, K2 y el procedimiento a conceptos SNOMED-CT reales, y la calidad de imagen a DCM `111029`. El mGCIPL, sin código estándar, usa códigos privados `99OFTALMOS`; el mínimo foveal de Cirrus sale como `MGCIPLMIN` y ya no se confunde con un promedio. Nasal y temporal dejan de llevar modificador topográfico. **Los SR nuevos no son legibles por lectores que solo conozcan los códigos anteriores**; `api.py` y `verify_sr.py` leen ambos, y los SR ya guardados no se modifican
+- Pendiente: DCM `111029` pide rango 0-100 y unidad `%`; el SQI sigue en su escala 0-1
+
 ### Added
 - Revo (ADR-034): la copa óptica se calcula con el plano que une las dos puntas del borde del disco de `DMARKERS` (columna y fila axial), desplazado 150 µm hacia el vítreo; reproduce el reporte del equipo (n = 2 ojos, SOCT 21.5.x; diferencias ≤ 0.01 en C/D y ≤ 0.014 mm² en áreas). El SR emite con nombre propio C/D horizontal, área de copa, profundidades media y máxima y diámetros del disco y de la copa. Si faltan las filas axiales de los marcadores se usa en todo el volumen el método anterior y se marca `ASSUMED`
 - Revo: el SLO integrado `FNDSIR` lleva un `PixelSpacing` aproximado (ancho del escaneo / 632 px) y su descripción dice «escala aprox.»; supuesto sin validar contra el equipo

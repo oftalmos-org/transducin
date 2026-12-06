@@ -59,12 +59,16 @@ _API_PORT = int(os.environ.get("TRANSDUCIN_API_PORT", "8004"))
 _SQI_WARN_THRESH = float(os.environ.get("TRANSDUCIN_SQI_MIN_WARN", "6")) / 10.0
 
 # SR TID 1500 measurement codes — usados para identificar mediciones en ContentSequence
-_CODE_CMT = "422453003"  # SCT Foveal retinal thickness
-_CODE_RNFL = "422995006"  # SCT Retinal nerve fiber layer thickness
-_CODE_SQI = "113061"  # DCM Signal to Noise Ratio
-_CODE_CDR = "363932005"  # SCT Cup to disc ratio
-_CODE_VCDR = "363930007"  # SCT Vertical cup to disc ratio
-# Topographic modifier codes — presencia de estos → sector, no global
+# Cada conjunto lleva el código corregido y el que se emitía antes de la auditoría de
+# terminología: los SR ya guardados conservan el de antes y se siguen leyendo.
+_CODES_CMT = {"57109-1", "422453003"}  # LN Macular Grid.Center Subfield Thickness
+_CODE_RNFL_AVG = "131264"  # DCM RNFL average thickness (siempre el promedio)
+_CODE_RNFL_LEGACY = "422995006"  # un solo código para promedio y sectores
+_CODES_SQI = {"111029", "113061"}  # DCM Image Quality Rating
+_CODES_CDR = {"247225001", "363932005"}  # SCT Optic cup/disc ratio
+_CODES_VCDR = {"370937003", "363930007"}  # SCT Vertical cup disc ratio
+# Modificadores topográficos — con el código RNFL de antes, su presencia → sector, no global.
+# 255454004 (nasal) y 255352004 (temporal) solo aparecen en los SR ya guardados.
 _SECTOR_MODS = {"264217000", "261089000", "255454004", "255352004"}
 
 
@@ -176,17 +180,19 @@ def _traverse_content(
                 except (AttributeError, TypeError, ValueError):
                     value = None
                 if value is not None:
-                    if code == _CODE_CMT and "cmt_um" not in results:
+                    if code in _CODES_CMT and "cmt_um" not in results:
                         results["cmt_um"] = value
-                    elif code == _CODE_RNFL and "rnfl_global" not in results:
+                    elif code == _CODE_RNFL_AVG and "rnfl_global" not in results:
+                        results["rnfl_global"] = value
+                    elif code == _CODE_RNFL_LEGACY and "rnfl_global" not in results:
                         # Solo el primer RNFL sin modificador de sector = global
                         if not _has_sector_modifier(item):
                             results["rnfl_global"] = value
-                    elif code == _CODE_SQI and "sqi_mean" not in results:
+                    elif code in _CODES_SQI and "sqi_mean" not in results:
                         results["sqi_mean"] = value
-                    elif code == _CODE_CDR and "cdr" not in results:
+                    elif code in _CODES_CDR and "cdr" not in results:
                         results["cdr"] = value
-                    elif code == _CODE_VCDR and "vcdr" not in results:
+                    elif code in _CODES_VCDR and "vcdr" not in results:
                         results["vcdr"] = value
 
         # Recursión en sub-secuencias
