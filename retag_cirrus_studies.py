@@ -76,6 +76,7 @@ from transducin.cirrus_tags import (
     infer_laterality,
     infer_study_type,
 )
+from transducin.dicom_text_nulls import clean_dataset as clean_text_nulls
 
 
 # ── Logging ─────────────────────────────────────────────────────────────────
@@ -527,6 +528,7 @@ def _retag_one_instance(instance_id: str, new_desc: str) -> None:
     """Download one instance, set StudyDescription, re-upload with Overwrite."""
     b = _orthanc_get_bytes(f"{ORTHANC_BASE}/instances/{instance_id}/file")
     ds = pydicom.dcmread(io.BytesIO(b), force=True)
+    clean_text_nulls(ds)  # ADR-048: no re-subir texto con 0x00
     ds.StudyDescription = new_desc
     buf = io.BytesIO()
     ds.save_as(buf, write_like_original=False)
