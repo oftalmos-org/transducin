@@ -4,6 +4,7 @@ tests/test_revo_watcher.py — comportamiento de revo_watcher ante fallos de Ort
 Sin PHI y sin red: todo acceso a Orthanc está simulado (urlopen bloqueado).
 Compatible con pytest y con `python -m unittest`.
 """
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,9 +20,15 @@ def _no_network(*a, **k):
 
 def _fake_cd():
     return SimpleNamespace(
-        noel_id="TEST0001", patient_name="TEST^SYNTH", patient_dob="19000101",
-        laterality="R", study_type="bmetr", study_date="20260101", study_time="",
-        extraction_confidence="confirmed", has_measurements=lambda: True,
+        noel_id="TEST0001",
+        patient_name="TEST^SYNTH",
+        patient_dob="19000101",
+        laterality="R",
+        study_type="bmetr",
+        study_date="20260101",
+        study_time="",
+        extraction_confidence="confirmed",
+        has_measurements=lambda: True,
     )
 
 
@@ -36,17 +43,20 @@ class RevoMoveOnUploadTests(unittest.TestCase):
             tmp = Path(tmp)
             opt = tmp / "synthetic.opt"
             opt.write_bytes(b"x")
-            with mock.patch.object(revo, "urlopen", _no_network), \
-                 mock.patch.object(revo, "extract_from_opt", return_value=_fake_cd()), \
-                 mock.patch.object(revo, "resolve_patient_demographics",
-                                   return_value={"noel_id": "TEST0001", "patient_dob": "",
-                                                 "patient_name": "", "patient_sex": "O"}), \
-                 mock.patch.object(revo, "resolve_study_uid", return_value="1.2.3"), \
-                 mock.patch("transducin.sr_builder.build_sr", _fake_build_sr), \
-                 mock.patch.object(revo, "_upload_to_orthanc", return_value=upload_ok), \
-                 mock.patch.object(revo, "_move_to_processed") as move:
-                ok = revo.process_opt(opt, tmp / "out", do_upload=True, do_move=True,
-                                      wait_for_segmentation=False)
+            with (
+                mock.patch.object(revo, "urlopen", _no_network),
+                mock.patch.object(revo, "extract_from_opt", return_value=_fake_cd()),
+                mock.patch.object(
+                    revo,
+                    "resolve_patient_demographics",
+                    return_value={"noel_id": "TEST0001", "patient_dob": "", "patient_name": "", "patient_sex": "O"},
+                ),
+                mock.patch.object(revo, "resolve_study_uid", return_value="1.2.3"),
+                mock.patch("transducin.sr_builder.build_sr", _fake_build_sr),
+                mock.patch.object(revo, "_upload_to_orthanc", return_value=upload_ok),
+                mock.patch.object(revo, "_move_to_processed") as move,
+            ):
+                ok = revo.process_opt(opt, tmp / "out", do_upload=True, do_move=True, wait_for_segmentation=False)
             return ok, move
 
     def test_upload_failure_keeps_opt_pending(self):
