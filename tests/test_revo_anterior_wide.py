@@ -19,7 +19,7 @@ def test_missing_params_are_not_anterior():
 
 
 def test_short_volume_with_anterior_axial_resolution_is_anterior():
-    assert is_anterior_volume({"axial_um": 3.724, "scan_width_mm": 16.0, "n_bscans": 28, "n_ascans": 1024})
+    assert is_anterior_volume({"axial_um": 3.724, "scan_width_mm": 8.0, "n_bscans": 28, "n_ascans": 1024})
 
 
 def test_retinal_volumes_are_not_anterior():
@@ -34,3 +34,10 @@ def test_dense_cube_is_not_anterior_even_with_coarse_axial():
 
 def test_unknown_axial_is_not_anterior():
     assert not is_anterior_volume({"n_bscans": 28})
+
+
+def test_real_topography_params_from_revo_2026_12_10():
+    # Parámetros leídos de las 3 topografías reales del 10-dic-2026 (sin datos del paciente)
+    assert is_anterior_volume({"axial_um": 3.724, "scan_width_mm": 8.0, "n_bscans": 28, "n_ascans": 1024})
+    # Cubos de retina reales de ese día y del 21-abr: 2.8 y 2.444 µm/px
+    assert not is_anterior_volume({"axial_um": 2.444, "scan_width_mm": 8.0, "n_bscans": 85, "n_ascans": 640})

@@ -416,6 +416,7 @@ def extract_from_opt(
         raise FileNotFoundError(filepath)
 
     cd = OCTClinicalData(source_file=str(filepath))
+    _type_from_filename = ""
 
     # ── Nivel 1: CONFIRMED — filename ───────────────────────────────────────
     fname = filepath.name
@@ -426,6 +427,7 @@ def extract_from_opt(
         cd.study_date = g["date"]
         cd.study_time = g["time"]
         cd.study_type = _map_study_type(g["type"])
+        _type_from_filename = cd.study_type
         cd.patient_name = f"{g['apellidos']}_{g['nombres']}" if g["apellidos"] else g["nombres"]
         cd.add_note("CONFIRMED: laterality, study_date, study_time, study_type, patient_name — desde filename")
 
@@ -621,6 +623,18 @@ def extract_from_opt(
                     new_type = "hd_line"
                 else:
                     new_type = None
+
+                # 256×768 a 12 mm lo usan tanto el cubo macular ancho como el protocolo de disco ancho
+                # (hallazgo 10-dic-2026: 6 discos con token OPTIC_NERVE salían «macular»). Las dimensiones
+                # no los distinguen: manda el nombre del archivo cuando dice disco.
+                if (
+                    new_type == "macular"
+                    and cd.study_type == "optic_nerve"
+                    and _type_from_filename == "optic_nerve"
+                    and (n_frames, n_ascans) == (256, 768)
+                ):
+                    new_type = None
+                    cd.add_note("CONFIRMED: study_type=optic_nerve — nombre de archivo; 256×768 es ambiguo")
 
                 if new_type is not None and cd.study_type != new_type:
                     old_type = cd.study_type
