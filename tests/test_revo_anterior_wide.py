@@ -41,3 +41,26 @@ def test_real_topography_params_from_revo_2026_12_10():
     assert is_anterior_volume({"axial_um": 3.724, "scan_width_mm": 8.0, "n_bscans": 28, "n_ascans": 1024})
     # Cubos de retina reales de ese día y del 21-abr: 2.8 y 2.444 µm/px
     assert not is_anterior_volume({"axial_um": 2.444, "scan_width_mm": 8.0, "n_bscans": 85, "n_ascans": 640})
+
+
+# ── Nombres de archivo con sello de hora de copia al final ──
+from transducin.opt_extractor import _parse_revo_filename
+
+
+def test_copy_stamp_without_study_time():
+    g = _parse_revo_filename("PEREZ_JUAN_20261210_OD_OPTIC_NERVE_20261211_101427.opt")
+    assert g and g["type"] == "OPTIC_NERVE" and g["lat"] == "R" and g["date"] == "20261210"
+
+
+def test_copy_stamp_with_study_time():
+    g = _parse_revo_filename("PEREZ_JUAN_20261210_101010_OS_MACULAR_20261211_101427.opt")
+    assert g and g["type"] == "MACULAR" and g["lat"] == "L" and g["time"] == "101010"
+
+
+def test_noel_copy_stamp():
+    g = _parse_revo_filename("ABCD19900101_PEREZ_JUAN_20261210_101010_OPTIC_NERVE_OD_20261211_101427.opt")
+    assert g and g["type"] == "OPTIC_NERVE" and g["noel"] == "ABCD19900101"
+
+
+def test_unparseable_still_none():
+    assert _parse_revo_filename("foto_suelta.opt") is None

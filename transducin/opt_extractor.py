@@ -205,6 +205,15 @@ def _parse_revo_filename(fname: str) -> dict | None:
 
     # Separar por '_' y encontrar fecha (8 dígitos) y hora (6 dígitos)
     parts = stem.split("_")
+    # Copia con sello de hora al final (`..._OD_OPTIC_NERVE_20261211_101427`): el sello no es la fecha
+    # ni la hora del estudio. Se quita cuando hay otra fecha antes.
+    if (
+        len(parts) >= 4
+        and _DATE_RE.fullmatch(parts[-2])
+        and _TIME_RE.fullmatch(parts[-1])
+        and any(_DATE_RE.fullmatch(x) for x in parts[:-2])
+    ):
+        parts = parts[:-2]
     date_idx = time_idx = -1
     for i, p in enumerate(parts):
         if _DATE_RE.fullmatch(p) and date_idx == -1:
@@ -217,8 +226,9 @@ def _parse_revo_filename(fname: str) -> dict | None:
 
     if time_idx == -1:
         # No time field — e.g. "SILT20160101_20260409_OD_FUNDUS" or
-        # "SILT19630101_SYNTHETIC_PATIENT_20260409_OD_FUNDUS" (NOEL + [name] + date + lat + type)
-        if not noel_id:
+        # "SILT19630101_SYNTHETIC_PATIENT_20260409_OD_FUNDUS" (NOEL + [name] + date + lat + type).
+        # Sin NOEL solo se acepta si tras la fecha hay un ojo (OD/OS): "APELLIDO_NOMBRE_20261210_OD_OPTIC_NERVE".
+        if not noel_id and not any(_LAT_RE.fullmatch(x) for x in parts[date_idx + 1 :]):
             return None
         date = parts[date_idx]
         # Extract patient name from parts before date (if any)
