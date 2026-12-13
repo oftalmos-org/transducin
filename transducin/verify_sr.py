@@ -38,7 +38,8 @@ _SR_SOP_CLASSES = {
 _EXPECTED_CODES = {
     "57109-1": ("Macular Grid.Center Subfield Thickness (CMT)", "422453003"),
     "57110-9": ("Macular Grid.Inner Superior Subfield Thickness (ETDRS)", "422399008"),
-    "131264": ("RNFL average thickness", "422995006"),
+    "131264": ("RNFL average thickness (peripapilar)", "422995006"),
+    "MRNFLAVG": ("Macular RNFL average thickness", "422995006"),
     "247225001": ("Optic cup/disc ratio", "363932005"),
     "251692002": ("Ocular axial length", "252017007"),
     "422162007": ("Central corneal thickness (CCT)", "397545004"),

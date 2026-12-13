@@ -84,8 +84,8 @@ _TYPE_MAP = {
     "COLORFUNDUS": "fundus",
     "BMETR": "biometry",
     "ANGIO": "angio",
-    "TOPO": "anterior_segment",
-    "ANTERIOR": "anterior_segment",
+    "TOPO": "anterior",
+    "ANTERIOR": "anterior",
     "RNFL": "rnfl",
     "OPTIC": "optic_nerve",
 }
@@ -95,8 +95,8 @@ _FILENAME_KEYWORDS: dict[str, str] = {
     "bmetr": "biometry",
     "calculo": "biometry",
     "lio": "biometry",
-    "topo": "anterior_segment",
-    "topogr": "anterior_segment",
+    "topo": "anterior",
+    "topogr": "anterior",
     "macula": "macular",
     "nervio": "optic_nerve",
     "nerve": "optic_nerve",
@@ -114,6 +114,20 @@ _FILENAME_KEYWORDS: dict[str, str] = {
 # Regla inferida de archivos propios Revo FC130 v21.5.0 (2 volúmenes); ajustar con más ejemplos.
 _ANTERIOR_AXIAL_UM_MIN = 3.3
 _ANTERIOR_MAX_WIDTH_MM = 10.0
+
+
+# Volúmenes de pocas posiciones del módulo de segmento anterior / topografía corneal (p. ej. 28 cortes de
+# 1024 A-scans, hallazgo 10-dic-2026): llegaban con tipo «OCT» del nombre de archivo → «macular» y el SR
+# medía «grosor foveal» sobre la córnea (~750 µm). La resolución axial del módulo anterior (≥3.3 µm/px) no
+# la usa ningún protocolo de retina del Revo (2.6–2.8 µm/px), así que basta con ella.
+_ANTERIOR_MAX_FRAMES = 100
+
+
+def is_anterior_volume(params: dict) -> bool:
+    """True si un volumen de pocas posiciones tiene la resolución axial del módulo de segmento anterior."""
+    axial = params.get("axial_um")
+    n_frames = params.get("n_bscans") or 0
+    return bool(axial and axial >= _ANTERIOR_AXIAL_UM_MIN and 0 < n_frames < _ANTERIOR_MAX_FRAMES)
 
 
 def is_anterior_wide(params: dict) -> bool:
@@ -599,6 +613,8 @@ def extract_from_opt(
                     new_type = "ultra_wide"
                 elif n_frames <= 8 and n_ascans >= 1024 and is_anterior_wide(params):
                     new_type = "anterior"
+                elif is_anterior_volume(params):
+                    new_type = "anterior"  # topografía / segmento anterior: nunca SR macular
                 elif n_frames <= 8 and n_ascans >= 1024:
                     new_type = "wide_field"
                 elif n_frames <= 25 and n_ascans >= 512:

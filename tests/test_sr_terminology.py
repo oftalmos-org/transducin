@@ -246,3 +246,20 @@ def test_verify_sr_accepts_new_and_previously_stored_codes(tmp_path):
     ds.save_as(path)
     status = {r.name: r.status for r in verify_sr(path)}
     assert status["Código 57109-1"] == "PASS"
+
+
+def test_macular_rnfl_uses_private_codes_not_disc_codes():
+    """La capa de fibras de un cubo macular no puede confundirse con la RNFL del disco."""
+    sectors = RNFLSectors(global_avg=40.0, superior=45.0, inferior=44.0, nasal=30.0, temporal=20.0)
+    found = _measurements(build_sr(_macular(rnfl=sectors)))
+    assert found["MRNFLAVG"] == [40.0]
+    assert found["MRNFLSUP"] == [45.0]
+    assert found["MRNFLINF"] == [44.0]
+    assert found["MRNFLNAS"] == [30.0]
+    assert found["MRNFLTEMP"] == [20.0]
+    assert not {"131264", "131265", "131266", "131267", "131268"} & set(found)
+
+
+def test_disc_rnfl_never_uses_macular_codes():
+    found = _measurements(build_sr(_optic_nerve()))
+    assert not any(code.startswith("MRNFL") for code in found)

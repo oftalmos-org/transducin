@@ -7,6 +7,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed (rótulos para Gass, dic-2026)
+- Revo: los volúmenes de pocas posiciones (< 100 cortes) con resolución axial de segmento anterior (≥ 3.3 µm/px) se clasifican como `anterior`. Antes la topografía de 28 cortes quedaba como `macular` por el «OCT» del nombre del archivo y el SR medía «grosor foveal» sobre la córnea. Falta confirmar la resolución axial con un archivo real de topografía
+- `ProtocolName` nunca queda vacío (`unknown` si no hay tipo) y `TOPO`/`ANTERIOR` se escriben como `anterior` (antes `anterior_segment`, que Gass no reconocía)
+- No se genera ni se sube un SR sin ningún número (antes solo se omitía si el tipo era `unknown`; con tipo vacío salían SR vacíos)
+- La capa de fibras de un cubo macular usa códigos privados `MRNFLAVG`/`MRNFLSUP`/`MRNFLINF`/`MRNFLNAS`/`MRNFLTEMP`; `131264`–`131268` quedan solo para la RNFL peripapilar. **Un lector que tomaba la mRNFL por `131264` debe cambiar**
+- `docs/contrato-sr-y-protocolos.md`: tipos de estudio, códigos del SR por grupo, códigos viejos y por qué el Spectralis no trae C/D
+
 ### Changed (terminología del SR)
 - Los códigos de medición del SR se corrigen tras auditarlos: los SNOMED-CT que se emitían no existen (y `252416005`, usado como procedimiento, es «Histopathology test»). La rejilla ETDRS pasa a LOINC (`57109-1` a `57117-4`, uno por subcampo), el RNFL a DCM (`131264` a `131268`, uno por sector), C/D, C/D vertical, longitud axial, CCT, K1, K2 y el procedimiento a conceptos SNOMED-CT reales, y la calidad de imagen a DCM `111029`. El mGCIPL, sin código estándar, usa códigos privados `99OFTALMOS`; el mínimo foveal de Cirrus sale como `MGCIPLMIN` y ya no se confunde con un promedio. Nasal y temporal dejan de llevar modificador topográfico. **Los SR nuevos no son legibles por lectores que solo conozcan los códigos anteriores**; `api.py` y `verify_sr.py` leen ambos, y los SR ya guardados no se modifican
 - Pendiente: DCM `111029` pide rango 0-100 y unidad `%`; el SQI sigue en su escala 0-1
