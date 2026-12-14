@@ -28,6 +28,7 @@ def _grid(laterality, thickness_fn):
 def test_superonasal_sector_follows_the_eye(laterality):
     g = _grid(laterality, lambda b, a, ang: np.where((ang >= 0) & (ang < 60), 90.0, 40.0))
     assert g.SN == pytest.approx(90.0, abs=1.0)
+    assert g.hemi_superior > g.hemi_inferior + 10
     for k in ("S", "IN", "I", "IT", "ST"):
         assert getattr(g, k) == pytest.approx(40.0, abs=1.0)
 
@@ -72,12 +73,24 @@ def test_sr_carries_the_three_ganglion_maps(study_type):
         study_type=study_type,
         study_date="20260226",
         cmt_um=287.0,
-        mrnfl_grid=GanglionGrid(average=35.0, minimum=13.0, S=40.0, SN=43.0, IN=44.0, I=38.0, IT=23.0, ST=23.0),
+        mrnfl_grid=GanglionGrid(
+            average=35.0,
+            minimum=13.0,
+            S=40.0,
+            SN=43.0,
+            IN=44.0,
+            I=38.0,
+            IT=23.0,
+            ST=23.0,
+            hemi_superior=34.0,
+            hemi_inferior=37.0,
+        ),
         gcipl_grid=GanglionGrid(average=97.0, minimum=68.0, S=99.0),
         gcc_grid=GanglionGrid(average=131.0, minimum=93.0, SN=141.0),
     )
     found = _codes(build_sr(data))
     assert found["MRNFLAVG"] == 35.0 and found["MRNFLMIN"] == 13.0
+    assert found["MRNFLHEMS"] == 34.0 and found["MRNFLHEMI"] == 37.0
     assert found["MRNFLGSN"] == 43.0 and found["MRNFLGIT"] == 23.0
     assert found["MGCIPLAVG"] == 97.0 and found["MGCIPLMIN"] == 68.0 and found["MGCIPLGS"] == 99.0
     assert found["MGCCAVG"] == 131.0 and found["MGCCGSN"] == 141.0

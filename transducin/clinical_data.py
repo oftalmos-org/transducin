@@ -111,6 +111,8 @@ class GanglionGrid:
     I: float | None = None  # nombre del sector, como en el reporte
     IT: float | None = None
     ST: float | None = None
+    hemi_superior: float | None = None  # mitad superior del anillo (circulito S/I del Revo)
+    hemi_inferior: float | None = None
 
     def has_data(self) -> bool:
         return self.average is not None

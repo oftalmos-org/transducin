@@ -1020,6 +1020,8 @@ def compute_ganglion_grid(
         average=float(thickness[ring].mean()),
         minimum=float(np.percentile(thickness[ring], 1)),
         **{k: _mean(lo, hi) for k, (lo, hi) in GANGLION_SECTORS_DEG.items()},
+        hemi_superior=_mean(0, 180),
+        hemi_inferior=_mean(180, 360),
     )
 
 

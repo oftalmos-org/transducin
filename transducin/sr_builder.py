@@ -190,6 +190,12 @@ def _ganglion_codes(attr: str) -> list[tuple[str, hd_sr.CodedConcept]]:
     ]
     for key, name in _GANGLION_SECTOR_NAMES.items():
         codes.append((key, hd_sr.CodedConcept(f"{prefix}G{key}", PRIVATE_SCHEME, f"{meaning} {name} sector thickness")))
+    codes.append(
+        ("hemi_superior", hd_sr.CodedConcept(f"{prefix}HEMS", PRIVATE_SCHEME, f"{meaning} superior hemisphere"))
+    )
+    codes.append(
+        ("hemi_inferior", hd_sr.CodedConcept(f"{prefix}HEMI", PRIVATE_SCHEME, f"{meaning} inferior hemisphere"))
+    )
     return codes
 
 
