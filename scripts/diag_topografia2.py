@@ -33,7 +33,7 @@ def axial_r(x, z, r_eval, fit_half):
     x0 = -c1 / (2 * c2)
     u = xx - x0
     A = np.column_stack([np.ones_like(u), u**2, u**4])
-    (a, b, c), *_ = np.linalg.lstsq(A, zz, rcond=None)
+    (_a, b, c), *_ = np.linalg.lstsq(A, zz, rcond=None)
     out = []
     for s in (-1, 1):
         r = s * r_eval
@@ -89,7 +89,7 @@ def analyse(path):
                 z = top[k][v] * s
                 z = z - z.min()
                 A = np.column_stack([2 * z, -(z**2)])
-                (R, pq), *_ = np.linalg.lstsq(A, x[v] ** 2, rcond=None)
+                (_r, pq), *_ = np.linalg.lstsq(A, x[v] ** 2, rcond=None)
                 es.append(1 - pq)  # e² = 1 − p
             e2 = float(np.median(es))
             print(f"N={n} ecc zona {2 * half:.0f} mm: e {np.sqrt(max(e2, 0)):.2f}")
