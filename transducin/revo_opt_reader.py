@@ -1662,6 +1662,8 @@ def build_dicom_oct(
     ds.SeriesNumber = 1
     _lat_str = "OD" if laterality == "R" else "OS"
     _type_lbl = study_type.replace("_", " ").title() if study_type and study_type != "unknown" else "OCT"
+    if study_type == "wide_3d":
+        _type_lbl = "Widefield 3D"  # nombre del protocolo en el Revo («Widefield 3D / Photo», 12 mm)
     ds.SeriesDescription = f"Revo FC130 {_type_lbl} {_lat_str}"
     ds.SeriesDate = study_date
     ds.SeriesTime = study_time

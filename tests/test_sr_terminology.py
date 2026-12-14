@@ -263,3 +263,35 @@ def test_macular_rnfl_uses_private_codes_not_disc_codes():
 def test_disc_rnfl_never_uses_macular_codes():
     found = _measurements(build_sr(_optic_nerve()))
     assert not any(code.startswith("MRNFL") for code in found)
+
+
+def _wide_3d(**extra) -> OCTClinicalData:
+    return OCTClinicalData(
+        noel_id="XXXX20000101",
+        vendor="optopol_revo",
+        laterality="R",
+        study_type="wide_3d",
+        study_date="20261210",
+        **extra,
+    )
+
+
+def test_wide_3d_reports_macula_and_disc_like_the_revo():
+    """Revo «Widefield 3D»: el reporte del equipo trae ETDRS y medidas de disco a la vez."""
+    grid = ETDRSGrid(C=415.0, S1=375.0, N1=428.0, I1=354.0, T1=381.0)
+    rnfl = RNFLSectors(global_avg=45.0, superior=43.0, inferior=48.0, nasal=37.0, temporal=52.0)
+    found = _measurements(build_sr(_wide_3d(cmt_um=415.0, etdrs_grid=grid, rnfl=rnfl, cup_disc_ratio=0.05)))
+    assert found["57110-9"] == [375.0]
+    assert found["131264"] == [45.0]  # RNFL peripapilar, no macular
+    assert math.isclose(found["247225001"][0], 0.05)
+    assert not any(code.startswith("MRNFL") for code in found)
+
+
+def test_low_quality_disc_is_flagged_suboptimal():
+    sr = build_sr(_wide_3d(rnfl=RNFLSectors(global_avg=45.0), cup_disc_ratio=0.05, low_quality=True))
+    assert "111069" in _all_code_values(sr)  # DCM «Image quality is suboptimal»
+
+
+def test_good_quality_disc_is_not_flagged():
+    sr = build_sr(_optic_nerve())
+    assert "111069" not in _all_code_values(sr)

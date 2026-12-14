@@ -14,6 +14,7 @@ Toda imagen OPT y OP que crea Transducin lleva `ProtocolName`, **nunca vacío**:
 | `optic_nerve` | cubo de disco óptico (ONH) |
 | `rnfl_circle` | círculo peripapilar (Spectralis, Topcon) |
 | `angio` | OCT-A |
+| `wide_3d` | Revo «Widefield 3D / Photo» (12 mm, 768×256): mácula y disco en el mismo cubo; SR con grupo macular **y** de disco |
 | `anterior` | segmento anterior / topografía corneal (antes `anterior_segment`; el visor debe aceptar ambos) |
 | `wide_field`, `ultra_wide`, `hd_line` | escaneos de línea o campo amplio de retina |
 | `fundus`, `widefield` | fotos |
@@ -26,6 +27,10 @@ retina del Revo usa 2.6–2.8 µm/px) son `anterior`, aunque el nombre del archi
 ## SR (TID 1500)
 
 Transducin **no sube un SR que no tenga ningún número**.
+
+**Calidad.** Si la señal es mala (en Revo, lo que el equipo marca «QI: NG»), las medidas se mandan igual pero el
+grupo lleva una evaluación cualitativa `SQIEVAL` (99OFTALMOS) = DCM `111069` «Image quality is suboptimal». El
+visor debe mostrarlas con aviso y **no usarlas en la progresión**. El SQI medio va como DCM `111029` (escala 0–1).
 
 Cada grupo de mediciones lleva un `TrackingIdentifier` que empieza por `Transducin-macular-`,
 `Transducin-peripapillary-` o `Transducin-biometry-`, y un sitio anatómico (`FindingSite`).

@@ -133,6 +133,8 @@ def is_anterior_volume(params: dict) -> bool:
 # Calidad mínima para medir disco (Revo): SQI por corte en 0–1. Datos reales 2026-12-13: los cubos
 # buenos tienen SQI media ≥ 0.55 y ≤ 7 % de cortes < 0.5; los malos, media < 0.5 y ≥ 90 % de cortes < 0.5.
 _DISC_SQI_MEAN_MIN = 0.5
+# Widefield 3D del Revo: 12 mm (el cubo macular «Retina 3D» es de 10 mm)
+_WIDE_3D_MIN_WIDTH_MM = 11.0
 _DISC_SQI_BAD_FRAC_MAX = 0.5
 
 
@@ -449,7 +451,6 @@ def extract_from_opt(
         raise FileNotFoundError(filepath)
 
     cd = OCTClinicalData(source_file=str(filepath))
-    _type_from_filename = ""
 
     # ── Nivel 1: CONFIRMED — filename ───────────────────────────────────────
     fname = filepath.name
@@ -460,7 +461,6 @@ def extract_from_opt(
         cd.study_date = g["date"]
         cd.study_time = g["time"]
         cd.study_type = _map_study_type(g["type"])
-        _type_from_filename = cd.study_type
         cd.patient_name = f"{g['apellidos']}_{g['nombres']}" if g["apellidos"] else g["nombres"]
         cd.add_note("CONFIRMED: laterality, study_date, study_time, study_type, patient_name — desde filename")
 
@@ -600,7 +600,7 @@ def extract_from_opt(
     # ── Nivel 2: CONFIRMED — segmentación via revo_opt_reader ──────────────────
     # Detección de tipo por dimensiones: anula el tipo del filename si las
     # dimensiones indican un tipo distinto (ej. _OCT puede ser macular u ONH).
-    if cd.study_type in ("macular", "rnfl", "oct", "optic_nerve", "angio", "hd_line", "wide_field"):
+    if cd.study_type in ("macular", "rnfl", "oct", "optic_nerve", "angio", "hd_line", "wide_field", "wide_3d"):
         try:
             from transducin.revo_opt_reader import (
                 compute_etdrs,
@@ -657,17 +657,11 @@ def extract_from_opt(
                 else:
                     new_type = None
 
-                # 256×768 a 12 mm lo usan tanto el cubo macular ancho como el protocolo de disco ancho
-                # (hallazgo 10-dic-2026: 6 discos con token OPTIC_NERVE salían «macular»). Las dimensiones
-                # no los distinguen: manda el nombre del archivo cuando dice disco.
-                if (
-                    new_type == "macular"
-                    and cd.study_type == "optic_nerve"
-                    and _type_from_filename == "optic_nerve"
-                    and (n_frames, n_ascans) == (256, 768)
-                ):
-                    new_type = None
-                    cd.add_note("CONFIRMED: study_type=optic_nerve — nombre de archivo; 256×768 es ambiguo")
+                # Revo «Widefield 3D / Photo» (12 mm, 768×256): cubo ancho con mácula y disco. El nombre del
+                # archivo lo rotula OPTIC_NERVE u OCT (hallazgo 10-dic-2026, 12/12 OPTIC_NERVE de ese tamaño), así
+                # que mandan las dimensiones y el ancho. El reporte del equipo da ETDRS y medidas de disco.
+                if (n_frames, n_ascans) == (256, 768) and (params.get("scan_width_mm") or 0) >= _WIDE_3D_MIN_WIDTH_MM:
+                    new_type = "wide_3d"
 
                 if new_type is not None and cd.study_type != new_type:
                     old_type = cd.study_type
@@ -686,7 +680,7 @@ def extract_from_opt(
         except Exception as e:
             logger.warning("Detección de dimensiones fallida para %s: %s", filepath.name, e)
 
-    if cd.study_type in ("macular", "rnfl", "oct"):
+    if cd.study_type in ("macular", "rnfl", "oct", "wide_3d"):
         try:
             from transducin.revo_opt_reader import compute_etdrs, read_opt
 
@@ -769,8 +763,13 @@ def extract_from_opt(
                         etdrs.T1,
                     )
 
-                rnfl = compute_rnfl_sectors(
-                    nfl, gcl, params, laterality=lat, center=fovea_center, orientation=REVO_VALIDATED
+                # En Widefield 3D el RNFL que vale es el peripapilar (lo calcula el bloque de disco)
+                rnfl = (
+                    None
+                    if cd.study_type == "wide_3d"
+                    else compute_rnfl_sectors(
+                        nfl, gcl, params, laterality=lat, center=fovea_center, orientation=REVO_VALIDATED
+                    )
                 )
                 if rnfl is not None and rnfl.has_data():
                     cd.rnfl = rnfl
@@ -812,7 +811,7 @@ def extract_from_opt(
         except Exception as e:
             cd.add_note(f"ASSUMED: CMT/ETDRS no calculable — {e}")
             logger.warning("CMT/ETDRS no calculable para %s: %s", filepath.name, e)
-    elif cd.study_type == "optic_nerve":
+    if cd.study_type in ("optic_nerve", "wide_3d"):
         # RNFL peripapillar y disco óptico
         try:
             from transducin.revo_opt_reader import (
@@ -839,6 +838,12 @@ def extract_from_opt(
             if sqi is not None and len(sqi) > 0:
                 cd.sqi_mean = float(sqi.mean())
             reason = disc_quality_problem(sqi, scan_includes_disc(raw_bytes, chunks))
+            if reason == "low_signal_quality":
+                # Decisión del titular (2026-12-14): se miden igual, como hace el reporte del Revo («QI: NG»),
+                # y el SR las marca como calidad subóptima para que el visor no las use en la progresión.
+                cd.low_quality = True
+                cd.add_note("ASSUMED: calidad de señal baja (equivale a QI NG del Revo) — medidas marcadas")
+                reason = ""
             if reason:
                 cd.add_note(f"ASSUMED: RNFL y medidas de disco omitidas — {reason}")
                 logger.info("Disco sin medir (%s): %s", reason, filepath.name)
@@ -922,7 +927,7 @@ def extract_from_opt(
             cd.add_note(f"ASSUMED: RNFL peripapillar/C/D no calculable — {e}")
             logger.warning("RNFL peripapillar/C/D no calculable para %s: %s", filepath.name, e)
 
-    elif cd.study_type == "angio":
+    if cd.study_type == "angio":
         # AngioOCT: registrar dimensiones, preview ANGPRV y SQI si disponible
         try:
             from transducin.revo_opt_reader import (
@@ -986,7 +991,7 @@ def extract_from_opt(
         except Exception as e:
             cd.add_note(f"ASSUMED: biometría no extraíble — {e}")
             logger.warning("Biometría no extraíble para %s: %s", filepath.name, e)
-    else:
+    elif cd.study_type not in ("macular", "rnfl", "oct", "optic_nerve", "wide_3d"):
         cd.add_note("ASSUMED: estudio no es OCT macular ni biometría — métricas no aplican")
 
     # ── Nivel 3: UNKNOWN — datos encriptados ─────────────────────────────────

@@ -25,6 +25,7 @@ _STUDY_TYPE_LABEL: dict[str, str] = {
     "fundus": "Fundus Photography",
     "biometry": "Biometry",
     "anterior": "OCT Anterior Segment",
+    "wide_3d": "OCT Widefield 3D",
     "ganglion_cell": "OCT Ganglion Cell",
     "visual_field": "Visual Field",
     "unknown": "OCT",
@@ -147,6 +148,7 @@ class OCTClinicalData:
     cup_diam_h_mm: float | None = None  # Diámetro horizontal de la copa (mm)
     cup_diam_v_mm: float | None = None  # Diámetro vertical de la copa (mm)
     cup_method: str | None = None  # "dmarkers_plane" | "ilm_rim_threshold"
+    low_quality: bool = False  # señal mala (QI NG del Revo): medidas marcadas «calidad subóptima» en el SR
     sqi_mean: float | None = None  # SQI promedio del cubo (0–1); None si no disponible
 
     # Biometría (desde MYOPI JSON en archivos BMETR)

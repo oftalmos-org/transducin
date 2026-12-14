@@ -395,7 +395,7 @@ def _build_macular_group(
             )
         )
         # Advertencia cualitativa cuando SQI < umbral configurable
-        if data.sqi_mean < _SQI_WARN_THRESHOLD:
+        if data.sqi_mean < _SQI_WARN_THRESHOLD or data.low_quality:
             qualitative_evals.append(
                 hd_sr.QualitativeEvaluation(
                     name=_SQI_QUALITY_NAME,
@@ -424,7 +424,7 @@ def _build_peripapillary_group(
 
     # RNFL peripapillar (scan optic_nerve = Cirrus ONH cube,
     #                     rnfl_circle    = Spectralis / Topcon circle scan 3.4 mm)
-    if data.rnfl is not None and data.study_type in ("optic_nerve", "rnfl_circle"):
+    if data.rnfl is not None and data.study_type in ("optic_nerve", "rnfl_circle", "wide_3d"):
         for attr, label, code, mod in _RNFL_SECTORS:
             val = getattr(data.rnfl, attr, None)
             if val is not None:
@@ -513,11 +513,16 @@ def _build_peripapillary_group(
     if not measurements:
         return None
 
+    # Calidad subóptima (QI NG): el visor no debe usar estas medidas en la progresión
+    poor = data.low_quality or (data.sqi_mean is not None and 0 < data.sqi_mean < _SQI_WARN_THRESHOLD)
+    qualitative_evals = [hd_sr.QualitativeEvaluation(name=_SQI_QUALITY_NAME, value=_SQI_QUALITY_CODE)] if poor else None
+
     return hd_sr.MeasurementsAndQualitativeEvaluations(
         tracking_identifier=_make_tracking(f"Transducin-peripapillary-{lat}-{data.study_date}"),
         finding_sites=[_finding_site(_SITE_OPTIC_HEAD, lat)],
         algorithm_id=_algo_id(data.vendor, data.source_file),
         measurements=measurements,
+        qualitative_evaluations=qualitative_evals,
     )
 
 
