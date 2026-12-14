@@ -12,6 +12,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `ProtocolName` nunca queda vacío (`unknown` si no hay tipo) y `TOPO`/`ANTERIOR` se escriben como `anterior` (antes `anterior_segment`, que Gass no reconocía)
 - No se genera ni se sube un SR sin ningún número (antes solo se omitía si el tipo era `unknown`; con tipo vacío salían SR vacíos)
 - La capa de fibras de un cubo macular usa códigos privados `MRNFLAVG`/`MRNFLSUP`/`MRNFLINF`/`MRNFLNAS`/`MRNFLTEMP`; `131264`–`131268` quedan solo para la RNFL peripapilar. **Un lector que tomaba la mRNFL por `131264` debe cambiar**
+- Revo: no se mide RNFL peripapilar ni disco si la señal es mala (SQI media < 0.5 o más de la mitad de los cortes < 0.5) o si `DMARKERS` no marca el disco en ≥ 10 cortes. Antes dos cubos con 100 % de cortes malos daban C/D 0.01 con RNFL 46 µm. Sin medidas no sale SR
 - `docs/contrato-sr-y-protocolos.md`: tipos de estudio, códigos del SR por grupo, códigos viejos y por qué el Spectralis no trae C/D
 
 ### Changed (terminología del SR)

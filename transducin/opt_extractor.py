@@ -130,6 +130,29 @@ def is_anterior_volume(params: dict) -> bool:
     return bool(axial and axial >= _ANTERIOR_AXIAL_UM_MIN and 0 < n_frames < _ANTERIOR_MAX_FRAMES)
 
 
+# Calidad mínima para medir disco (Revo): SQI por corte en 0–1. Datos reales 2026-12-13: los cubos
+# buenos tienen SQI media ≥ 0.55 y ≤ 7 % de cortes < 0.5; los malos, media < 0.5 y ≥ 90 % de cortes < 0.5.
+_DISC_SQI_MEAN_MIN = 0.5
+_DISC_SQI_BAD_FRAC_MAX = 0.5
+
+
+class _DiscNotMeasured(Exception):
+    """Corta el cálculo de disco por calidad o disco no marcado (no es un error)."""
+
+
+def disc_quality_problem(sqi, disc_marked: bool) -> str:
+    """Motivo para no medir el disco ("" si se puede medir)."""
+    if not disc_marked:
+        return "disc_not_marked"  # DMARKERS no marca el disco en suficientes cortes
+    if (
+        sqi is not None
+        and len(sqi) > 0
+        and (float(sqi.mean()) < _DISC_SQI_MEAN_MIN or float((sqi < 0.5).mean()) > _DISC_SQI_BAD_FRAC_MAX)
+    ):
+        return "low_signal_quality"
+    return ""
+
+
 def is_anterior_wide(params: dict) -> bool:
     """True si un escaneo ancho de pocas posiciones tiene resolución axial y ancho de segmento anterior."""
     axial = params.get("axial_um")
@@ -808,6 +831,19 @@ def extract_from_opt(
             top = extract_layer(raw_bytes, chunks, "TOP")
             lat = cd.laterality or "R"
 
+            # Compuerta de calidad (hallazgo 10-dic-2026): con señal mala o sin disco marcado, el RNFL y la
+            # copa salen inventados (C/D 0.01 con RNFL 46 µm en cubos con 100 % de cortes SQI < 0.5).
+            from transducin.revo_opt_reader import extract_sqi, scan_includes_disc
+
+            sqi = extract_sqi(raw_bytes, chunks)
+            if sqi is not None and len(sqi) > 0:
+                cd.sqi_mean = float(sqi.mean())
+            reason = disc_quality_problem(sqi, scan_includes_disc(raw_bytes, chunks))
+            if reason:
+                cd.add_note(f"ASSUMED: RNFL y medidas de disco omitidas — {reason}")
+                logger.info("Disco sin medir (%s): %s", reason, filepath.name)
+                raise _DiscNotMeasured(reason)
+
             b_center, a_center = extract_disc_center(raw_bytes, chunks, params)
             logger.info("Centro disco: B=%.1f A=%.1f", b_center, a_center)
 
@@ -874,6 +910,8 @@ def extract_from_opt(
             else:
                 cd.add_note("ASSUMED: disco no calculable — DMARKERS ausente o ILM inválida")
 
+        except _DiscNotMeasured:
+            pass  # motivo ya anotado; el SR queda sin medidas de disco y no se sube
         except Exception as e:
             cd.add_note(f"ASSUMED: RNFL peripapillar/C/D no calculable — {e}")
             logger.warning("RNFL peripapillar/C/D no calculable para %s: %s", filepath.name, e)
