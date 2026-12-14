@@ -6,7 +6,6 @@ Uso (directorio único ad-hoc):
 Uso (batch multi-directorio con JOBS):
   Edita la lista JOBS en este script y ejecuta sin argumentos.
 """
-
 from __future__ import annotations
 
 import argparse
@@ -66,17 +65,13 @@ def process_one(opt_path: Path, output_dir: Path, noel_index: dict) -> bool:
         cd.patient_name = demo["patient_name"]
     patient_sex = demo["patient_sex"]
 
-    lat_str = {"R": "OD", "L": "OS"}.get(cd.laterality, "")
+    lat_str  = {"R": "OD", "L": "OS"}.get(cd.laterality, "")
     type_str = (cd.study_type or "").replace("_", " ").title()
     study_desc = f"Revo FC130 {type_str} {lat_str}".strip()
 
-    logger.info(
-        "  noel=%s  name=%s  lat=%s  type=%s",
-        cd.noel_id or "(none)",
-        cd.patient_name or "(none)",
-        cd.laterality,
-        cd.study_type,
-    )
+    logger.info("  noel=%s  name=%s  lat=%s  type=%s",
+                cd.noel_id or "(none)", cd.patient_name or "(none)",
+                cd.laterality, cd.study_type)
 
     # 3. Imágenes DICOM
     dcm_paths: list[Path] = []
@@ -90,8 +85,7 @@ def process_one(opt_path: Path, output_dir: Path, noel_index: dict) -> bool:
             noel_id = cd.noel_id if (cd.noel_id and cd.noel_id != "UNKNOWN") else ""
             assert noel_id != "UNKNOWN", "UNKNOWN escapó el filtro"
             dcm_paths = opt_to_dicom(
-                opt_path,
-                img_dir,
+                opt_path, img_dir,
                 noel_id=noel_id,
                 study_date=cd.study_date or "",
                 study_time=cd.study_time or "",
@@ -123,7 +117,8 @@ def process_one(opt_path: Path, output_dir: Path, noel_index: dict) -> bool:
         stem = opt_path.stem.replace(" ", "_")
         sr_path = output_dir / f"{stem}_SR.dcm"
 
-        build_sr(cd, reference_dataset=ref_ds, output_path=sr_path, study_instance_uid=study_uid)
+        build_sr(cd, reference_dataset=ref_ds, output_path=sr_path,
+                 study_instance_uid=study_uid)
         logger.info("  SR: %s", sr_path.name)
     except Exception as e:
         logger.error("  SR FALLO: %s", e)
@@ -158,12 +153,13 @@ def run_job(source_dirs: list[Path], output_dir: Path) -> None:
         else:
             err += 1
 
-    logger.info("=== %s: OK=%d  ERR=%d  total=%d ===\n", output_dir.name.upper(), ok, err, ok + err)
+    logger.info("=== %s: OK=%d  ERR=%d  total=%d ===\n",
+                output_dir.name.upper(), ok, err, ok + err)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Transducin batch .opt → DICOM")
-    parser.add_argument("--input", type=Path, help="Single source directory")
+    parser.add_argument("--input",  type=Path, help="Single source directory")
     parser.add_argument("--output", type=Path, help="Output directory (required with --input)")
     args = parser.parse_args()
 
