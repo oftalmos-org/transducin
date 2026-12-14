@@ -57,7 +57,7 @@ prefijo + subcampo (`C`, `S1`, `N1`, `I1`, `T1`, `S2`, `N2`, `I2`, `T2`), todos 
 | `EZRPE` | MZ/EZ-EPR | ONL/IS a Bruch |
 
 Mínimo y máximo por subcampo (selector «Mínimo»/«Máximo» del Revo): prefijo + `MIN`/`MAX` + subcampo, también para la
-retina completa con prefijo `RET` (por ejemplo `RETMINC`, `EZRPEMAXS1`); son el mínimo y el máximo exactos del subcampo. Comparado con el Revo: máximo a ≤ 6 µm; el mínimo del anillo
+retina completa con prefijo `RET` (por ejemplo `RETMINC`, `EZRPEMAXS1`); son el percentil 0.1 y el 99.9 del subcampo (casi exactos, sin depender de un solo píxel con ruido). Son dato de apoyo: el valor principal es el promedio. Comparado con el Revo (retina total, interna, externa y MZ/EZ): casi todos los sectores a ±5 µm, el peor a 11 µm; el mínimo del anillo
 interno puede diferir hasta ~20 µm porque cae en la pendiente de la foseta y depende del centrado (el Revo usa el suyo). El
 volumen no se manda: es promedio × área (centro 0.785, cada cuarto interno 1.571 y externo 5.301 mm²).
 
