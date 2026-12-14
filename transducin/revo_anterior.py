@@ -9,14 +9,18 @@ Biometría (archivos BMETR; cada `.opt` trae las tomas del ojo del archivo):
 - ``CEP``: uint32 con el número de imágenes ``T`` y luego un float32 por imagen: profundidad óptica (mm) de la ventana.
   La posición óptica de una superficie es ``CEP[imagen] − fila × tamaño de píxel``.
 - ``BPARAMS`` id 9: tamaño de píxel axial en mm ópticos.
-- ``WTW``: 4 puntos (x, y) float32 en píxeles de la imagen de cámara: bordes del limbo y de la pupila.
+- ``WTW``: 4 puntos (x, y) float32 en píxeles de la imagen de cámara: bordes del limbo y de la pupila. Los del limbo
+  están siempre a 138 px (13.6 mm, el valor por defecto del equipo): el WTW no se mide ahí y **no se usa**. Si el
+  operador edita WTW o pupila en el equipo, el valor editado no queda en el ``.opt``; la pupila que se lee es la medida.
+- ``TOMOSQIR``: uint32 + float32 por imagen de retina: SQI de la ventana de retina (el «QI» de la biometría).
 
 Las 31 imágenes ``T`` van en 5 grupos de 6 más una: córnea en T0, T6, …, T30, cristalino anterior y posterior en
 T6g+1/T6g+2 (tomas pares) o T6g+5/T6g+4 (tomas impares) y retina en T6g+3. Cada grupo sirve a 2 tomas.
 
-Los índices de grupo de abajo están **calibrados con 20 tomas de los dos ojos fáquicos de un paciente, 26-feb-2026** (los dos ojos de un
-mismo paciente, contra el reporte del equipo): AL ≤ 12 µm, ACD ≤ 7 µm, LT ≤ 4 µm, CCT ≤ 1 µm. Falta confirmarlos con
-más pacientes, sobre todo pseudofáquicos.
+AL y CCT no usan un índice fijo sino una recta sobre el camino óptico (como los biómetros ópticos, para que la AL sea
+comparable con la de ultrasonido); ACD y LT usan un índice de grupo. Calibrado con 39 tomas válidas de 4 ojos fáquicos
+de 2 pacientes (26-feb y 26-oct-2026, AL 25.1–27.2 mm), contra la tabla por toma del equipo: AL ≤ 6 µm, ACD ≤ 8 µm,
+LT ≤ 11 µm, CCT ≤ 1 µm. Con un índice fijo la AL de un ojo de 27 mm salía 0.11 mm corta. Falta un pseudofáquico.
 
 Topografía (tipo ``anterior`` con chunk ``TOPOCOREL``): 16 meridianos en los cortes 0–15, cada 11.25°. La escala
 axial de la córnea es ``axial_um / 1.369``. Se dan solo Km anterior, K posterior media y CCT, que coinciden con el
@@ -35,14 +39,19 @@ from transducin.revo_opt_reader import _decompress_block
 
 # ── Biometría ─────────────────────────────────────────────────────────────────
 BIO_PX_MM_DEFAULT = 0.00372  # tamaño de píxel axial si falta BPARAMS id 9
-# Índices de grupo (mm ópticos → mm físicos), calibrados con 20 tomas de los dos ojos fáquicos de un paciente, 26-feb-2026
-AL_GROUP_INDEX = 1.3644
-ACD_GROUP_INDEX = 1.3808
+# Calibrado con 39 tomas válidas de 4 ojos fáquicos de 2 pacientes (26-feb y 26-oct-2026) contra el equipo
+AL_OPL_SLOPE = 0.77922  # AL (mm) = AL_OPL_SLOPE × camino óptico córnea→retina (mm) + AL_OPL_OFFSET_MM
+AL_OPL_OFFSET_MM = -1.5901
+CCT_OPL_SLOPE = 0.7449  # CCT (mm) = CCT_OPL_SLOPE × camino óptico de la córnea (mm) + CCT_OPL_OFFSET_MM
+CCT_OPL_OFFSET_MM = 0.0096
+ACD_GROUP_INDEX = 1.3808  # índices de grupo (mm ópticos → mm físicos)
 LT_GROUP_INDEX = 1.4358
-CCT_GROUP_INDEX = 1.3202
 ROW_NOT_FOUND = 993.0  # fila ≥ este valor: superficie no encontrada
-# Escala deducida (no leída del archivo) de la imagen de cámara del WTW: 13.6 mm de blanco a blanco en un ojo, 26-feb-2026
+# Escala deducida (no leída del archivo) de la imagen de cámara: pupila 6.41 mm vs 6.4 del equipo (26-oct-2026)
 WTW_MM_PER_PX = 0.0986
+# Calidad: el equipo marcó «QI: NG» una biometría con SQI de retina mínimo 0.586 (las buenas, ≥ 0.673). Umbral
+# provisional, de un solo caso NG.
+BIO_RETINA_SQI_MIN = 0.6
 
 # ── Topografía ────────────────────────────────────────────────────────────────
 TOPO_CORNEA_INDEX = 1.369  # índice para la escala axial de la córnea
@@ -146,8 +155,10 @@ class BiometrySummary:
     lt_sd_mm: float | None = None
     cct_um: float | None = None
     cct_sd_um: float | None = None
-    wtw_mm: float | None = None
+    wtw_mm: float | None = None  # no se llena: el .opt solo trae el valor por defecto (ver docstring del módulo)
     pupil_mm: float | None = None
+    retina_sqi_min: float | None = None
+    low_quality: bool = False
 
 
 def _found(v: float) -> bool:
@@ -160,10 +171,8 @@ def compute_take(
     rows: list[float],
     cep: list[float],
     px_mm: float,
-    al_index: float = AL_GROUP_INDEX,
     acd_index: float = ACD_GROUP_INDEX,
     lt_index: float = LT_GROUP_INDEX,
-    cct_index: float = CCT_GROUP_INDEX,
 ) -> BiometryTake | None:
     """AL, ACD, LT y CCT de una toma. ``None`` si sus imágenes no están en ``CEP``."""
     imgs = take_images(i)
@@ -175,10 +184,10 @@ def compute_take(
     def pos(img: int, row: float) -> float:
         return cep[img] - row * px_mm
 
-    al = (pos(c_img, ca) - pos(r_img, ret)) / al_index if _found(ca) and _found(ret) else None
+    al = AL_OPL_SLOPE * (pos(c_img, ca) - pos(r_img, ret)) + AL_OPL_OFFSET_MM if _found(ca) and _found(ret) else None
     acd = (pos(c_img, ca) - pos(la_img, la)) / acd_index if _found(ca) and _found(la) else None
     lt = (pos(la_img, la) - pos(lp_img, lp)) / lt_index if _found(la) and _found(lp) else None
-    cct = (cp - ca) * px_mm / cct_index * 1000.0 if _found(ca) and _found(cp) else None
+    cct = (CCT_OPL_SLOPE * (cp - ca) * px_mm + CCT_OPL_OFFSET_MM) * 1000.0 if _found(ca) and _found(cp) else None
     return BiometryTake(i, valid, al, acd, lt, cct)
 
 
@@ -236,8 +245,22 @@ def extract_biometry(data: bytes, chunks: dict[str, dict]) -> BiometrySummary | 
     if not takes:
         return None
     s = summarize_takes(takes)
-    s.wtw_mm, s.pupil_mm = read_wtw(data, chunks)
+    _wtw_default, s.pupil_mm = read_wtw(data, chunks)
+    s.retina_sqi_min = read_retina_sqi_min(data, chunks)
+    s.low_quality = s.retina_sqi_min is not None and s.retina_sqi_min < BIO_RETINA_SQI_MIN
     return s
+
+
+def read_retina_sqi_min(data: bytes, chunks: dict[str, dict]) -> float | None:
+    """Mínimo de ``TOMOSQIR`` (SQI de las ventanas de retina), o ``None``."""
+    d = _payload(data, chunks, "TOMOSQIR")
+    if not d or len(d) < 8:
+        return None
+    (n,) = struct.unpack_from("<I", d, 0)
+    if n == 0 or len(d) < 4 + 4 * n:
+        return None
+    vals = [v for v in struct.unpack_from(f"<{n}f", d, 4) if math.isfinite(v) and v > 0]
+    return min(vals) if vals else None
 
 
 # ── Topografía ────────────────────────────────────────────────────────────────

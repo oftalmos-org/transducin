@@ -171,7 +171,7 @@ def _keratometry_radius_mm(value) -> float | None:
 
 
 def _apply_biometry_takes(cd: OCTClinicalData, bio) -> None:
-    """Copia ACD, LT, SD, tomas válidas y WTW/pupila de ``revo_anterior.BiometrySummary`` a ``cd``.
+    """Copia ACD, LT, SD, tomas válidas, pupila y calidad de ``revo_anterior.BiometrySummary`` a ``cd``.
 
     AL y CCT siguen saliendo de MYOPI; de las tomas solo se toman sus SD (y AL/CCT si MYOPI no los trae).
     """
@@ -183,7 +183,13 @@ def _apply_biometry_takes(cd: OCTClinicalData, bio) -> None:
         cd.axial_length_mm = bio.al_mm
     if cd.cct_um is None and bio.cct_um is not None:
         cd.cct_um = bio.cct_um
-    cd.wtw_mm, cd.pupil_mm = bio.wtw_mm, bio.pupil_mm
+    cd.pupil_mm = bio.pupil_mm  # el WTW del .opt es el valor por defecto del equipo: no se manda
+    if bio.low_quality:
+        cd.low_quality = True
+        cd.add_note(
+            f"CONFIRMED: biometría con SQI de retina mínimo {bio.retina_sqi_min:.3f} < "
+            "0.6 — calidad subóptima (equivale al «QI: NG» del equipo; umbral provisional)"
+        )
 
     def f(v, nd=3):
         return "—" if v is None else f"{v:.{nd}f}"
@@ -191,11 +197,12 @@ def _apply_biometry_takes(cd: OCTClinicalData, bio) -> None:
     cd.add_note(
         f"CONFIRMED: biometría por toma ({bio.n_valid} válidas de {len(bio.takes)}) — ACD {f(bio.acd_mm)}±{f(bio.acd_sd_mm)} mm, "
         f"LT {f(bio.lt_mm)}±{f(bio.lt_sd_mm)} mm, SD AL {f(bio.al_sd_mm)} mm, SD CCT {f(bio.cct_sd_um, 1)} µm "
-        "(índices calibrados con 20 tomas de los dos ojos fáquicos de un paciente, 26-feb-2026)"
+        "(calibrado con 39 tomas de 4 ojos fáquicos de 2 pacientes, 26-feb y 26-oct-2026)"
     )
-    if bio.wtw_mm is not None or bio.pupil_mm is not None:
+    if bio.pupil_mm is not None:
         cd.add_note(
-            f"ASSUMED: WTW {f(bio.wtw_mm, 2)} mm, pupila {f(bio.pupil_mm, 2)} mm — escala deducida 0.0986 mm/px, no leída del archivo"
+            f"ASSUMED: pupila {f(bio.pupil_mm, 2)} mm — escala deducida 0.0986 mm/px; si el operador la editó en el "
+            "equipo, el valor editado no está en el .opt"
         )
 
 
@@ -1036,7 +1043,7 @@ def extract_from_opt(
             cd.add_note(f"ASSUMED: biometría no extraíble — {e}")
             logger.warning("Biometría no extraíble para %s: %s", filepath.name, e)
 
-        # Tomas S0…S9 + CEP: ACD, LT, SD y WTW/pupila (el .opt trae las tomas del ojo del archivo)
+        # Tomas S0…S9 + CEP: ACD, LT, SD, pupila y calidad (el .opt trae las tomas del ojo del archivo)
         try:
             from transducin import revo_anterior
             from transducin.revo_opt_reader import parse_opt_chunks

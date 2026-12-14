@@ -42,11 +42,12 @@ def _synthetic_eye():
     rows = []
     for i in range(10):
         c, la, lp, r = ra.take_images(i)
-        ca_row, cp_row, la_row, lp_row, r_row = 100.0, 100.0 + CCT_MM * ra.CCT_GROUP_INDEX / PX, 200.0, 300.0, 400.0
+        cct_opt = (CCT_MM - ra.CCT_OPL_OFFSET_MM) / ra.CCT_OPL_SLOPE
+        ca_row, cp_row, la_row, lp_row, r_row = 100.0, 100.0 + cct_opt / PX, 200.0, 300.0, 400.0
         cep[c] = CORNEA_OPT + ca_row * PX
         cep[la] = CORNEA_OPT - ACD * ra.ACD_GROUP_INDEX + la_row * PX
         cep[lp] = CORNEA_OPT - ACD * ra.ACD_GROUP_INDEX - LT * ra.LT_GROUP_INDEX + lp_row * PX
-        cep[r] = CORNEA_OPT - AL * ra.AL_GROUP_INDEX + r_row * PX
+        cep[r] = CORNEA_OPT - (AL - ra.AL_OPL_OFFSET_MM) / ra.AL_OPL_SLOPE + r_row * PX
         rows.append([ca_row, cp_row, la_row, lp_row, r_row])
     return cep, rows
 
@@ -104,7 +105,7 @@ def test_extract_biometry_reads_chunks():
     assert math.isclose(s.al_mm, AL, abs_tol=0.002)
     assert math.isclose(s.acd_mm, ACD, abs_tol=0.002)
     assert math.isclose(s.lt_mm, LT, abs_tol=0.002)
-    assert math.isclose(s.wtw_mm, 13.61, abs_tol=0.01)
+    assert s.wtw_mm is None  # valor por defecto del equipo: no se usa
     assert math.isclose(s.pupil_mm, 5.93, abs_tol=0.01)
 
 
@@ -180,7 +181,7 @@ def test_biometry_sr_has_takes_fields_with_units():
     assert found["251692002"] == [(25.13, "mm")]  # AL de MYOPI, no el promedio de tomas
     assert found["363948008"][0][1] == "mm" and math.isclose(found["363948008"][0][0], 4.15)
     assert found["370959001"][0][1] == "mm"
-    assert found["251713001"] == [(13.6, "mm")]
+    assert "251713001" not in found  # el WTW del .opt es el valor por defecto del equipo: no se manda
     assert "PUPILD" not in found
     assert found["CCTSD"][0][1] == "um"
     assert found["BIONSCANS"] == [(2.0, "1")]
@@ -227,3 +228,46 @@ def test_topography_group(tqf, flagged):
         return False
 
     assert has_quality_flag(sr.ContentSequence) is flagged
+
+
+def test_low_retina_sqi_marks_biometry_low_quality():
+    cep, rows = _synthetic_eye()
+    payloads = {"CEP": struct.pack("<I", 31) + struct.pack("<31f", *cep)}
+    for i in range(10):
+        payloads[f"S{i}"] = _take(True, rows[i])
+    good = [0.84] * 20
+    payloads["TOMOSQIR"] = struct.pack("<I", 20) + struct.pack("<20f", *good)
+    s = ra.extract_biometry(*_opt(payloads))
+    assert not s.low_quality and math.isclose(s.retina_sqi_min, 0.84, abs_tol=1e-6)
+    payloads["TOMOSQIR"] = struct.pack("<I", 20) + struct.pack("<20f", *([0.586] + good[1:]))
+    s = ra.extract_biometry(*_opt(payloads))
+    assert s.low_quality
+
+    cd = _bio_cd(axial_length_mm=27.24)
+    _apply_biometry_takes(cd, s)
+    assert cd.low_quality
+    from transducin.sr_builder import _SQI_QUALITY_CODE
+
+    sr = build_sr(cd)
+
+    def codes(seq):
+        out = set()
+        for item in seq:
+            for k in ("ConceptCodeSequence", "ConceptNameCodeSequence"):
+                if k in item:
+                    out.add(item[k][0].CodeValue)
+            if "ContentSequence" in item:
+                out |= codes(item.ContentSequence)
+        return out
+
+    assert _SQI_QUALITY_CODE.value in codes(sr.ContentSequence)
+    assert "251713001" not in codes(sr.ContentSequence)  # sin WTW
+
+
+def test_al_is_linear_in_optical_path_not_a_fixed_index():
+    # Dos ojos de 25.13 y 27.24 mm del equipo: la recta los reproduce; un índice fijo no
+    for al in (25.13, 27.24):
+        opl = (al - ra.AL_OPL_OFFSET_MM) / ra.AL_OPL_SLOPE
+        assert math.isclose(ra.AL_OPL_SLOPE * opl + ra.AL_OPL_OFFSET_MM, al)
+    ratio = [((al - ra.AL_OPL_OFFSET_MM) / ra.AL_OPL_SLOPE) / al for al in (25.13, 27.24)]
+    assert abs(ratio[0] - ratio[1]) > 0.003
