@@ -171,7 +171,7 @@ def _keratometry_radius_mm(value) -> float | None:
 
 
 def _apply_biometry_takes(cd: OCTClinicalData, bio) -> None:
-    """Copia ACD, LT, SD, tomas válidas, pupila y calidad de ``revo_anterior.BiometrySummary`` a ``cd``.
+    """Copia ACD, LT, SD, tomas válidas y pupila de ``revo_anterior.BiometrySummary`` a ``cd``.
 
     AL y CCT siguen saliendo de MYOPI; de las tomas solo se toman sus SD (y AL/CCT si MYOPI no los trae).
     """
@@ -179,16 +179,15 @@ def _apply_biometry_takes(cd: OCTClinicalData, bio) -> None:
     cd.acd_mm, cd.acd_sd_mm = bio.acd_mm, bio.acd_sd_mm
     cd.lens_thickness_mm, cd.lens_thickness_sd_mm = bio.lt_mm, bio.lt_sd_mm
     cd.axial_length_sd_mm, cd.cct_sd_um = bio.al_sd_mm, bio.cct_sd_um
-    if cd.axial_length_mm is None and bio.al_mm is not None:
+    if cd.axial_length_mm is None and bio.al_mm is not None and bio.lens_found:
         cd.axial_length_mm = bio.al_mm
     if cd.cct_um is None and bio.cct_um is not None:
         cd.cct_um = bio.cct_um
     cd.pupil_mm = bio.pupil_mm  # el WTW del .opt es el valor por defecto del equipo: no se manda
-    if bio.low_quality:
-        cd.low_quality = True
+    if not bio.lens_found:
         cd.add_note(
-            f"CONFIRMED: biometría con SQI de retina mínimo {bio.retina_sqi_min:.3f} < "
-            "0.6 — calidad subóptima (equivale al «QI: NG» del equipo; umbral provisional)"
+            "CONFIRMED: sin cristalino en la mayoría de las tomas (LIO o afaquia) — no se mandan ACD ni LT, ni la AL "
+            "de las tomas: el tipo de ojo no está en el .opt y el equipo corrige la AL de un pseudofáquico"
         )
 
     def f(v, nd=3):
@@ -196,8 +195,9 @@ def _apply_biometry_takes(cd: OCTClinicalData, bio) -> None:
 
     cd.add_note(
         f"CONFIRMED: biometría por toma ({bio.n_valid} válidas de {len(bio.takes)}) — ACD {f(bio.acd_mm)}±{f(bio.acd_sd_mm)} mm, "
-        f"LT {f(bio.lt_mm)}±{f(bio.lt_sd_mm)} mm, SD AL {f(bio.al_sd_mm)} mm, SD CCT {f(bio.cct_sd_um, 1)} µm "
-        "(calibrado con 39 tomas de 4 ojos fáquicos de 2 pacientes, 26-feb y 26-oct-2026)"
+        f"LT {f(bio.lt_mm)}±{f(bio.lt_sd_mm)} mm, SD AL {f(bio.al_sd_mm)} mm, SD CCT {f(bio.cct_sd_um, 1)} µm, "
+        f"SQI retina mín {f(bio.retina_sqi_min)} "
+        "(calibrado con 5 ojos fáquicos de 3 pacientes, 2026)"
     )
     if bio.pupil_mm is not None:
         cd.add_note(
@@ -1043,7 +1043,7 @@ def extract_from_opt(
             cd.add_note(f"ASSUMED: biometría no extraíble — {e}")
             logger.warning("Biometría no extraíble para %s: %s", filepath.name, e)
 
-        # Tomas S0…S9 + CEP: ACD, LT, SD, pupila y calidad (el .opt trae las tomas del ojo del archivo)
+        # Tomas S0…S9 + CEP: ACD, LT, SD y pupila (el .opt trae las tomas del ojo del archivo)
         try:
             from transducin import revo_anterior
             from transducin.revo_opt_reader import parse_opt_chunks

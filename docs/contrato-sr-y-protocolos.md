@@ -66,16 +66,19 @@ nunca usa esos códigos.
 | `422162007` | SCT | mm | CCT (promedio del equipo, MYOPI) |
 | `363948008` | SCT | mm | profundidad de cámara anterior: córnea anterior → cristalino anterior (como el Revo) |
 | `370959001` | SCT | mm | espesor del cristalino (solo tomas donde el equipo encontró el cristalino posterior) |
-| `251713001` | SCT | mm | blanco a blanco (diámetro corneal horizontal) |
+| `251713001` | SCT | mm | blanco a blanco (diámetro corneal horizontal). Revo: no se manda (el `.opt` solo trae el valor por defecto) |
 | `PUPILD` | 99OFTALMOS | mm | diámetro pupilar |
 | `ALSD`, `ACDSD`, `LTSD` | 99OFTALMOS | mm | SD muestral de AL, ACD y LT sobre las tomas válidas |
 | `CCTSD` | 99OFTALMOS | um | SD muestral del CCT |
 | `BIONSCANS` | 99OFTALMOS | 1 | tomas válidas usadas |
 | `699664006` / `699662005` | SCT | [diop] | K1 / K2 como **potencia** (337.5 / radio). Solo si MYOPI las trae; antes iban en mm |
 
-ACD y LT salen de las 10 tomas (`S0`…`S9`) y de la profundidad de cada ventana (`CEP`), con índices de grupo
-calibrados con 20 tomas de los dos ojos fáquicos de un paciente (26-feb-2026): diferencias con el equipo ≤ 7 µm (ACD) y ≤ 4 µm (LT). El
-WTW y la pupila usan una escala de cámara **deducida** (0.0986 mm/px), no leída del archivo.
+ACD y LT salen de las 10 tomas (`S0`…`S9`) y de la profundidad de cada ventana (`CEP`), con una recta sobre el
+camino óptico calibrada con 5 ojos fáquicos de 3 pacientes: diferencias con el equipo ≤ 8 µm (ACD) y ≤ 5 µm (LT) por
+toma. Solo entran las tomas válidas (las que el operador deja marcadas). Si el cristalino no aparece en la mitad de las
+tomas válidas (LIO o afaquia) no se mandan ACD, LT ni la AL de las tomas: el tipo de ojo no está en el `.opt`. La
+pupila usa una escala de cámara **deducida** (0.0986 mm/px); si el operador la edita, el valor editado no está en el
+archivo. El «QI» del equipo no se reproduce todavía.
 
 ### Topografía corneal (sitio: Eye; grupo `Transducin-topography-`)
 

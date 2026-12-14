@@ -45,8 +45,10 @@ def _synthetic_eye():
         cct_opt = (CCT_MM - ra.CCT_OPL_OFFSET_MM) / ra.CCT_OPL_SLOPE
         ca_row, cp_row, la_row, lp_row, r_row = 100.0, 100.0 + cct_opt / PX, 200.0, 300.0, 400.0
         cep[c] = CORNEA_OPT + ca_row * PX
-        cep[la] = CORNEA_OPT - ACD * ra.ACD_GROUP_INDEX + la_row * PX
-        cep[lp] = CORNEA_OPT - ACD * ra.ACD_GROUP_INDEX - LT * ra.LT_GROUP_INDEX + lp_row * PX
+        acd_opt = (ACD - ra.ACD_OPL_OFFSET_MM) / ra.ACD_OPL_SLOPE
+        lt_opt = (LT - ra.LT_OPL_OFFSET_MM) / ra.LT_OPL_SLOPE
+        cep[la] = CORNEA_OPT - acd_opt + la_row * PX
+        cep[lp] = CORNEA_OPT - acd_opt - lt_opt + lp_row * PX
         cep[r] = CORNEA_OPT - (AL - ra.AL_OPL_OFFSET_MM) / ra.AL_OPL_SLOPE + r_row * PX
         rows.append([ca_row, cp_row, la_row, lp_row, r_row])
     return cep, rows
@@ -230,38 +232,34 @@ def test_topography_group(tqf, flagged):
     assert has_quality_flag(sr.ContentSequence) is flagged
 
 
-def test_low_retina_sqi_marks_biometry_low_quality():
+def test_retina_sqi_is_read_but_does_not_flag_quality():
+    # TOMOSQIR no es el QI del equipo (QI 4 con 0.34; QI NG con 0.59): se lee, no marca calidad
     cep, rows = _synthetic_eye()
     payloads = {"CEP": struct.pack("<I", 31) + struct.pack("<31f", *cep)}
     for i in range(10):
         payloads[f"S{i}"] = _take(True, rows[i])
-    good = [0.84] * 20
-    payloads["TOMOSQIR"] = struct.pack("<I", 20) + struct.pack("<20f", *good)
+    payloads["TOMOSQIR"] = struct.pack("<I", 20) + struct.pack("<20f", *([0.34] + [0.84] * 19))
     s = ra.extract_biometry(*_opt(payloads))
-    assert not s.low_quality and math.isclose(s.retina_sqi_min, 0.84, abs_tol=1e-6)
-    payloads["TOMOSQIR"] = struct.pack("<I", 20) + struct.pack("<20f", *([0.586] + good[1:]))
-    s = ra.extract_biometry(*_opt(payloads))
-    assert s.low_quality
-
-    cd = _bio_cd(axial_length_mm=27.24)
+    assert math.isclose(s.retina_sqi_min, 0.34, abs_tol=1e-6) and s.lens_found
+    cd = _bio_cd()
     _apply_biometry_takes(cd, s)
-    assert cd.low_quality
-    from transducin.sr_builder import _SQI_QUALITY_CODE
+    assert not cd.low_quality and cd.axial_length_mm is not None
 
-    sr = build_sr(cd)
 
-    def codes(seq):
-        out = set()
-        for item in seq:
-            for k in ("ConceptCodeSequence", "ConceptNameCodeSequence"):
-                if k in item:
-                    out.add(item[k][0].CodeValue)
-            if "ContentSequence" in item:
-                out |= codes(item.ContentSequence)
-        return out
-
-    assert _SQI_QUALITY_CODE.value in codes(sr.ContentSequence)
-    assert "251713001" not in codes(sr.ContentSequence)  # sin WTW
+def test_no_lens_drops_take_al_acd_lt():
+    # Ojo con LIO: cristalino en fila 0 / 993 en todas las tomas
+    cep, rows = _synthetic_eye()
+    payloads = {"CEP": struct.pack("<I", 31) + struct.pack("<31f", *cep)}
+    for i in range(10):
+        r = list(rows[i])
+        r[2], r[3] = 0.0, 993.0
+        payloads[f"S{i}"] = _take(True, r)
+    s = ra.extract_biometry(*_opt(payloads))
+    assert not s.lens_found and s.al_mm is not None and s.al_sd_mm is not None
+    cd = _bio_cd()
+    _apply_biometry_takes(cd, s)
+    assert cd.axial_length_mm is None and cd.acd_mm is None and cd.lens_thickness_mm is None
+    assert cd.axial_length_sd_mm is not None
 
 
 def test_al_is_linear_in_optical_path_not_a_fixed_index():
@@ -271,3 +269,18 @@ def test_al_is_linear_in_optical_path_not_a_fixed_index():
         assert math.isclose(ra.AL_OPL_SLOPE * opl + ra.AL_OPL_OFFSET_MM, al)
     ratio = [((al - ra.AL_OPL_OFFSET_MM) / ra.AL_OPL_SLOPE) / al for al in (25.13, 27.24)]
     assert abs(ratio[0] - ratio[1]) > 0.003
+
+
+def test_no_lens_in_most_takes_gives_no_acd_lt():
+    # Ojo con LIO: el equipo no encuentra el cristalino (fila 0 y 993) salvo en una toma
+    cep, rows = _synthetic_eye()
+    takes = []
+    for i in range(10):
+        r = list(rows[i])
+        if i != 4:
+            r[2], r[3] = 0.0, 993.0
+        takes.append(ra.compute_take(i, True, r, cep, PX))
+    assert takes[0].acd_mm is None and takes[0].lt_mm is None  # fila 0 = no encontrada
+    s = ra.summarize_takes(takes)
+    assert s.acd_mm is None and s.lt_mm is None
+    assert s.al_mm is not None and s.al_sd_mm is not None
