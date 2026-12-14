@@ -759,6 +759,21 @@ def extract_from_opt(
                         etdrs.T1,
                     )
 
+                # Otras capas del Revo en la rejilla ETDRS (mapas «Espesor retinal interno/externo» y «MZ/EZ-RPE»);
+                # validado con el equipo en 2 ojos (26-feb-2026): ≤ 3 µm por sector.
+                inl = extract_layer(raw, chunks, "INL")
+                onl = extract_layer(raw, chunks, "ONL")
+                for attr, inner, outer in (
+                    ("inner_retina_grid", top, inl),
+                    ("outer_retina_grid", inl, bm),
+                    ("ezrpe_grid", onl, bm),
+                ):
+                    layer_grid = compute_etdrs(
+                        inner, outer, params, laterality=lat, center=fovea_center, orientation=REVO_VALIDATED
+                    )
+                    if layer_grid is not None and layer_grid.has_data():
+                        setattr(cd, attr, layer_grid)
+
                 # Vista «Ganglionar» del Revo: anillo elíptico 0.5×0.6–2.0×2.4 mm, 6 sectores, promedio y mínimo.
                 # Contornos: NFL = borde NFL/GCL, IPL = borde IPL/INL. Hasta dic-2026 se usaban GCL − NFL e INL − GCL
                 # (otras capas) en un círculo de 1–6 mm; validado contra el equipo en 2 ojos (26-feb-2026).

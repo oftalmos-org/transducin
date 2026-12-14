@@ -1100,6 +1100,9 @@ def compute_gcl_ipl(
     )
 
 
+ETDRS_MIN_PCT = 0.5  # mínimo/máximo por sector como percentil (evita un píxel suelto de segmentación)
+
+
 def compute_etdrs(
     top: np.ndarray,
     bm: np.ndarray,
@@ -1160,7 +1163,14 @@ def compute_etdrs(
             m = masks[name] & valid
             return float(np.mean(thickness[m])) if int(m.sum()) >= 10 else None
 
-        g = _Grid(**{name: _region_mean(name) for name in ("C", "S1", "N1", "I1", "T1", "S2", "N2", "I2", "T2")})
+        names = ("C", "S1", "N1", "I1", "T1", "S2", "N2", "I2", "T2")
+        g = _Grid(**{name: _region_mean(name) for name in names})
+        g.minimum, g.maximum = {}, {}
+        for name in names:
+            m = masks[name] & valid
+            if int(m.sum()) >= 10:
+                g.minimum[name] = float(np.percentile(thickness[m], ETDRS_MIN_PCT))
+                g.maximum[name] = float(np.percentile(thickness[m], 100 - ETDRS_MIN_PCT))
         return (
             g if any(getattr(g, n) is not None for n in ("C", "S1", "N1", "I1", "T1", "S2", "N2", "I2", "T2")) else None
         )

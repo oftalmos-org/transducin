@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added (capas de la mácula del Revo, dic-2026)
+- Mácula Revo: retina interna (`IRET*`), externa (`ORET*`) y MZ/EZ-EPR (`EZRPE*`) en la rejilla ETDRS, y mínimo y máximo por subcampo (`…MIN…`/`…MAX…`, también `RET…` para la retina completa). Comparado con el Revo del titular (26-feb-2026): casi todos los subcampos a ≤ 3 µm
+
 ### Fixed (análisis ganglionar del Revo, dic-2026)
 - El «mRNFL» macular del Revo medía GCL − NFL (la capa de células ganglionares) y el «mGCIPL» INL − GCL (IPL + INL), en un círculo de 1–6 mm. Ahora se calculan como la vista «Ganglionar» del equipo: mRNFL = NFL − TOP, GCL+IPL = IPL − NFL y GCC = IPL − TOP, en el anillo elíptico 0.5 × 0.6 – 2.0 × 2.4 mm con promedio, mínimo y 6 sectores (`MRNFL*`, `MGCIPL*`, `MGCC*`). También en Widefield 3D, que ahora trae la rejilla ETDRS completa y el GCC. Comparado con el Revo del titular: NFL de 2 máculas y GCC de 1 Widefield a ≤ 3 µm por sector; ETDRS del Widefield a ≤ 2 µm. **Los SR de Revo ya guardados traen mRNFL y mGCIPL de otras capas**
 

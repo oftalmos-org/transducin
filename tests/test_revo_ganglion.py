@@ -97,3 +97,29 @@ def test_sr_carries_the_three_ganglion_maps(study_type):
     assert all(len(code) <= 16 for code in found)
     # ya no se mandan los 4 cuadrantes viejos del Revo
     assert not {"MRNFLSUP", "MRNFLNAS", "MGCIPLSUP"} & set(found)
+
+
+def test_sr_carries_layer_grids_and_min_max():
+    from transducin.clinical_data import ETDRSGrid
+
+    total = ETDRSGrid(C=287.0, S1=369.0, minimum={"C": 231.0, "S1": 332.0}, maximum={"C": 340.0})
+    ez = ETDRSGrid(C=65.0, S1=60.0, N1=61.0, I1=60.0, T1=61.0, minimum={"C": 62.0})
+    data = OCTClinicalData(
+        noel_id="XXXX20000101",
+        vendor="optopol_revo",
+        laterality="R",
+        study_type="macular",
+        study_date="20260226",
+        cmt_um=287.0,
+        etdrs_grid=total,
+        inner_retina_grid=ETDRSGrid(C=80.0, S1=186.0),
+        outer_retina_grid=ETDRSGrid(C=207.0, S1=185.0),
+        ezrpe_grid=ez,
+    )
+    found = _codes(build_sr(data))
+    assert found["57109-1"] == 287.0  # promedio total sigue en LOINC
+    assert found["RETMINC"] == 231.0 and found["RETMAXC"] == 340.0 and found["RETMINS1"] == 332.0
+    assert "RETC" not in found  # el promedio total no se duplica con código privado
+    assert found["IRETC"] == 80.0 and found["ORETS1"] == 185.0
+    assert found["EZRPEC"] == 65.0 and found["EZRPEMINC"] == 62.0
+    assert all(len(code) <= 16 for code in found)

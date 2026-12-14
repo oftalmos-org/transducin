@@ -77,6 +77,10 @@ class ETDRSGrid:
     I2: float | None = None
     T2: float | None = None
 
+    # Revo: mínimo y máximo por sector (selector «Mínimo»/«Máximo» del equipo); clave = nombre del sector
+    minimum: dict[str, float] | None = None
+    maximum: dict[str, float] | None = None
+
     def has_data(self) -> bool:
         return any(v is not None for v in [self.C, self.S1, self.N1, self.I1, self.T1])
 
@@ -158,6 +162,10 @@ class OCTClinicalData:
     gcl_avg_um: float | None = None  # mGCIPL global_avg (escalar conveniente)
     # Revo, vista «Ganglionar» (anillo elíptico, 6 sectores): NFL, GCL+IPL y GCC (NFL+GCL+IPL)
     mrnfl_grid: GanglionGrid | None = None
+    # Revo, otras capas en la rejilla ETDRS: retina interna (ILM a INL/OPL), externa (INL/OPL a Bruch) y MZ/EZ-EPR
+    inner_retina_grid: ETDRSGrid | None = None
+    outer_retina_grid: ETDRSGrid | None = None
+    ezrpe_grid: ETDRSGrid | None = None
     gcipl_grid: GanglionGrid | None = None
     gcc_grid: GanglionGrid | None = None
     cup_disc_ratio: float | None = None
