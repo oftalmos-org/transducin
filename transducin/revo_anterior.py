@@ -55,6 +55,11 @@ LT_OPL_SLOPE = 0.72300  # LT (mm) = pendiente × camino óptico del cristalino +
 LT_OPL_OFFSET_MM = -0.14467
 CCT_OPL_SLOPE = 0.7449  # CCT (mm) = CCT_OPL_SLOPE × camino óptico de la córnea (mm) + CCT_OPL_OFFSET_MM
 CCT_OPL_OFFSET_MM = 0.0096
+# QI del equipo ≈ 17.40 × media(TOMOSQIR, TOMOSQIC) − 4.92: reproduce los QI 10, 9, 8, 8, 4, 4 de 6 ojos de 3
+# pacientes (dejando uno fuera, error ≤ 0.3). Sin ojos con QI < 4 todavía: el corte de 4 es el del manual del Revo.
+BIO_QI_SLOPE = 17.40
+BIO_QI_OFFSET = -4.92
+BIO_QI_MIN = 4
 ROW_NOT_FOUND = 993.0  # fila ≥ este valor: superficie no encontrada
 # Escala deducida (no leída del archivo) de la imagen de cámara: pupila 6.41 mm vs 6.4 del equipo (26-oct-2026)
 WTW_MM_PER_PX = 0.0986
@@ -164,6 +169,7 @@ class BiometrySummary:
     wtw_mm: float | None = None  # no se llena: el .opt solo trae el valor por defecto (ver docstring del módulo)
     pupil_mm: float | None = None
     retina_sqi_min: float | None = None
+    qi: int | None = None  # QI estimado (0–10) a partir de TOMOSQIR y TOMOSQIC
     lens_found: bool = True  # cristalino en ≥ la mitad de las tomas válidas; False = LIO o afaquia
 
 
@@ -257,7 +263,21 @@ def extract_biometry(data: bytes, chunks: dict[str, dict]) -> BiometrySummary | 
     s = summarize_takes(takes)
     _wtw_default, s.pupil_mm = read_wtw(data, chunks)
     s.retina_sqi_min = read_retina_sqi_min(data, chunks)
+    r, c = _sqi_mean(data, chunks, "TOMOSQIR"), _sqi_mean(data, chunks, "TOMOSQIC")
+    if r is not None and c is not None:
+        s.qi = int(min(10, max(0, round(BIO_QI_SLOPE * (r + c) / 2 + BIO_QI_OFFSET))))
     return s
+
+
+def _sqi_mean(data: bytes, chunks: dict[str, dict], name: str) -> float | None:
+    d = _payload(data, chunks, name)
+    if not d or len(d) < 8:
+        return None
+    (n,) = struct.unpack_from("<I", d, 0)
+    if n == 0 or len(d) < 4 + 4 * n:
+        return None
+    vals = [v for v in struct.unpack_from(f"<{n}f", d, 4) if math.isfinite(v) and v > 0]
+    return sum(vals) / len(vals) if vals else None
 
 
 def read_retina_sqi_min(data: bytes, chunks: dict[str, dict]) -> float | None:

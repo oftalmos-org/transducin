@@ -184,6 +184,10 @@ def _apply_biometry_takes(cd: OCTClinicalData, bio) -> None:
     if cd.cct_um is None and bio.cct_um is not None:
         cd.cct_um = bio.cct_um
     cd.pupil_mm = bio.pupil_mm  # el WTW del .opt es el valor por defecto del equipo: no se manda
+    if bio.qi is not None:
+        cd.add_note(f"CONFIRMED: QI estimado de la biometría {bio.qi} (de TOMOSQIR/TOMOSQIC; ajustado con 6 ojos)")
+        if bio.qi < 4:
+            cd.low_quality = True
     if not bio.lens_found:
         cd.add_note(
             "CONFIRMED: sin cristalino en la mayoría de las tomas (LIO o afaquia) — no se mandan ACD ni LT, ni la AL "
