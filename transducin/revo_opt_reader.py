@@ -1100,7 +1100,7 @@ def compute_gcl_ipl(
     )
 
 
-ETDRS_MIN_PCT = 0.5  # mínimo/máximo por sector como percentil (evita un píxel suelto de segmentación)
+ETDRS_MIN_PCT = 0.0  # mínimo y máximo exactos del subcampo (comparado con el Revo: es lo que más se acerca)
 
 
 def compute_etdrs(

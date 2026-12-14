@@ -57,7 +57,8 @@ prefijo + subcampo (`C`, `S1`, `N1`, `I1`, `T1`, `S2`, `N2`, `I2`, `T2`), todos 
 | `EZRPE` | MZ/EZ-EPR | ONL/IS a Bruch |
 
 Mínimo y máximo por subcampo (selector «Mínimo»/«Máximo» del Revo): prefijo + `MIN`/`MAX` + subcampo, también para la
-retina completa con prefijo `RET` (por ejemplo `RETMINC`, `EZRPEMAXS1`); son el percentil 0.5 y 99.5 del subcampo. El
+retina completa con prefijo `RET` (por ejemplo `RETMINC`, `EZRPEMAXS1`); son el mínimo y el máximo exactos del subcampo. Comparado con el Revo: máximo a ≤ 6 µm; el mínimo del anillo
+interno puede diferir hasta ~20 µm porque cae en la pendiente de la foseta y depende del centrado (el Revo usa el suyo). El
 volumen no se manda: es promedio × área (centro 0.785, cada cuarto interno 1.571 y externo 5.301 mm²).
 
 **Rejilla ganglionar del Revo** (vista «Ganglionar» y Widefield 3D): anillo elíptico centrado en la fóvea, radios
