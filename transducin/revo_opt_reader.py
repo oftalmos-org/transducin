@@ -1100,7 +1100,9 @@ def compute_gcl_ipl(
     )
 
 
-ETDRS_MIN_PCT = 0.1  # mínimo = p0.1 y máximo = p99.9 del subcampo: a pocas µm del Revo sin depender de un solo píxel con ruido
+# Mínimo = p0.1 y máximo = p99.9 del subcampo: a pocas µm del Revo sin depender de un solo
+# píxel con ruido.
+ETDRS_MIN_PCT = 0.1
 
 
 def compute_etdrs(
