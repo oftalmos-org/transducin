@@ -90,9 +90,22 @@ class RNFLSectors:
     inferior: float | None = None
     nasal: float | None = None
     temporal: float | None = None
+    # Solo anillo peripapilar (Revo): hemisferios, horas de reloj y perfil TSNIT.
+    hemi_superior: float | None = None
+    hemi_inferior: float | None = None
+    # 12 horas de reloj vistas como en la foto de fondo (12 = superior; en OD las 3 son nasal,
+    # en OS las 3 son temporal). Índice 0 = hora 1 … índice 11 = hora 12.
+    clock_hours: list[float | None] | None = None
+    # Perfil del anillo por ángulo anatómico, cada TSNIT_STEP_DEG grados: 0 = temporal,
+    # 90 = superior, 180 = nasal, 270 = inferior. Índice i = ángulo i × paso.
+    tsnit: list[float | None] | None = None
+    profile_sd: float | None = None  # desviación estándar del perfil TSNIT (µm)
 
     def has_data(self) -> bool:
         return self.global_avg is not None
+
+
+TSNIT_STEP_DEG = 5  # 72 puntos por vuelta
 
 
 @dataclass

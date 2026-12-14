@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added (nervio óptico, dic-2026)
+- Revo: el SR de disco trae la RNFL peripapilar por las 12 horas de reloj (`RNFLCLK01`–`RNFLCLK12`, vistas como en la foto de fondo), los hemisferios superior e inferior (`RNFLHEMSUP`/`RNFLHEMINF`), el perfil TSNIT cada 5° (`RNFLTSNIT000`–`RNFLTSNIT355`) y su desviación estándar (`RNFLSD`). Se calculan sobre el mismo anillo de 3.4 mm. Comparado con el reporte del Revo de 2 ojos (26-feb-2026): reloj ±3 µm, hemisferios y desviación iguales
+- El grupo de disco también lleva el SQI medio (DCM `111029`); antes solo iba en el de mácula
+
 ### Fixed (rótulos para Gass, dic-2026)
 - Revo: los volúmenes de pocas posiciones (< 100 cortes) con resolución axial de segmento anterior (≥ 3.3 µm/px) se clasifican como `anterior`. Antes la topografía de 28 cortes quedaba como `macular` por el «OCT» del nombre del archivo y el SR medía «grosor foveal» sobre la córnea. Confirmado en la PC del Revo (2026-12-13): las 3 topografías del 10-dic son 28×1024 a 3.724 µm/px; los cubos de retina, 2.444 o 2.8 µm/px; ~60 volúmenes 18×1024 a 3.724 µm/px (tokens OCT/HD_LINE) que salían «hd_line» pasan a «anterior», y el titular confirmó viendo 3 de ellos que son córnea. Además, se leen los nombres con sello de hora de copia al final
 - `ProtocolName` nunca queda vacío (`unknown` si no hay tipo) y `TOPO`/`ANTERIOR` se escriben como `anterior` (antes `anterior_segment`, que Gass no reconocía)
