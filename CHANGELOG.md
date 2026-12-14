@@ -8,7 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Fixed (rótulos para Gass, dic-2026)
-- Revo: los volúmenes de pocas posiciones (< 100 cortes) con resolución axial de segmento anterior (≥ 3.3 µm/px) se clasifican como `anterior`. Antes la topografía de 28 cortes quedaba como `macular` por el «OCT» del nombre del archivo y el SR medía «grosor foveal» sobre la córnea. Falta confirmar la resolución axial con un archivo real de topografía
+- Revo: los volúmenes de pocas posiciones (< 100 cortes) con resolución axial de segmento anterior (≥ 3.3 µm/px) se clasifican como `anterior`. Antes la topografía de 28 cortes quedaba como `macular` por el «OCT» del nombre del archivo y el SR medía «grosor foveal» sobre la córnea. Confirmado en la PC del Revo (2026-12-13): las 3 topografías del 10-dic son 28×1024 a 3.724 µm/px; los cubos de retina, 2.444 o 2.8 µm/px; ~60 volúmenes 18×1024 a 3.724 µm/px (tokens OCT/HD_LINE) que salían «hd_line» pasan a «anterior», y el titular confirmó viendo 3 de ellos que son córnea. Además: disco 256×768 con nombre OPTIC_NERVE se queda como disco, y se leen los nombres con sello de hora de copia al final
 - `ProtocolName` nunca queda vacío (`unknown` si no hay tipo) y `TOPO`/`ANTERIOR` se escriben como `anterior` (antes `anterior_segment`, que Gass no reconocía)
 - No se genera ni se sube un SR sin ningún número (antes solo se omitía si el tipo era `unknown`; con tipo vacío salían SR vacíos)
 - La capa de fibras de un cubo macular usa códigos privados `MRNFLAVG`/`MRNFLSUP`/`MRNFLINF`/`MRNFLNAS`/`MRNFLTEMP`; `131264`–`131268` quedan solo para la RNFL peripapilar. **Un lector que tomaba la mRNFL por `131264` debe cambiar**
