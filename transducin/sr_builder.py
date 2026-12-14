@@ -545,7 +545,10 @@ def _build_peripapillary_group(
 def _build_biometry_group(
     data: OCTClinicalData,
 ) -> hd_sr.MeasurementsAndQualitativeEvaluations | None:
-    """Grupo TID 1501 para biometría: AL, CCT, K1/K2 (potencia en D), ACD, LT, WTW, pupila, SD y tomas válidas."""
+    """Grupo TID 1501 para biometría: AL, CCT, K1/K2 (potencia en D), ACD, LT, WTW, pupila, SD y tomas válidas.
+
+    Con ``low_quality`` (en Revo, SQI de retina bajo = «QI: NG») lleva la evaluación 111069.
+    """
     lat = data.laterality or "R"
     site = [_finding_site(_SITE_EYE, lat)]
     measurements: list[hd_sr.Measurement] = []
@@ -573,10 +576,15 @@ def _build_biometry_group(
     if not measurements:
         return None
 
+    qualitative = None
+    if data.low_quality:
+        qualitative = [hd_sr.QualitativeEvaluation(name=_SQI_QUALITY_NAME, value=_SQI_QUALITY_CODE)]
+
     return hd_sr.MeasurementsAndQualitativeEvaluations(
         tracking_identifier=_make_tracking(f"Transducin-biometry-{lat}-{data.study_date}"),
         finding_sites=site,
         measurements=measurements,
+        qualitative_evaluations=qualitative,
     )
 
 

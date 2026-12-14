@@ -164,7 +164,7 @@ class OCTClinicalData:
     lens_thickness_sd_mm: float | None = None
     cct_sd_um: float | None = None
     biometry_n_valid: int | None = None  # tomas válidas usadas en promedios y SD
-    wtw_mm: float | None = None  # Blanco a blanco (escala deducida, ver revo_anterior.WTW_MM_PER_PX)
+    wtw_mm: float | None = None  # Blanco a blanco (mm). Revo: no se llena, el .opt solo trae el valor por defecto
     pupil_mm: float | None = None  # Diámetro pupilar (misma escala deducida)
 
     # Topografía corneal (Revo, tipo «anterior» con TOPOCOREL)
