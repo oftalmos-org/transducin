@@ -51,7 +51,7 @@ from transducin.sr_builder import build_sr
 logger = logging.getLogger("transducin.retroactive_sr")
 
 # Umbral SQI para advertencia en log (escala 0-10, default 6)
-_SQI_WARN = float(os.environ.get("TRANSDUCIN_SQI_MIN_WARN", "6")) / 10.0
+_SQI_WARN = float(os.environ.get("TRANSDUCIN_SQI_MIN_WARN", "5")) / 10.0
 
 # Fabricantes reconocidos
 _CIRRUS_MANUFACTURERS = {"carl zeiss meditec", "zeiss"}

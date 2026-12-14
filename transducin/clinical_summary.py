@@ -30,7 +30,7 @@ _LAT_NAMES: dict[str, str] = {
 
 # Umbral SQI — leído en tiempo de llamada para respetar override en tests
 def _sqi_warn_threshold() -> float:
-    return float(os.environ.get("TRANSDUCIN_SQI_MIN_WARN", "6")) / 10.0
+    return float(os.environ.get("TRANSDUCIN_SQI_MIN_WARN", "5")) / 10.0
 
 
 # CMT rango normal referencial (Cirrus normativa, µm)
@@ -49,7 +49,7 @@ def generate_clinical_summary(cd: OCTClinicalData) -> str:
     """Genera resumen clínico en español a partir de OCTClinicalData.
 
     Función pura: no hace I/O, no modifica cd.
-    Incluye advertencia si SQI < TRANSDUCIN_SQI_MIN_WARN (default 6/10).
+    Incluye advertencia si SQI < TRANSDUCIN_SQI_MIN_WARN (default 5/10).
 
     Returns:
         str — texto multilinea listo para embedding / almacenamiento.

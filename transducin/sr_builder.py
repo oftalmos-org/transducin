@@ -179,8 +179,9 @@ _SQI_QUALITY_NAME = hd_sr.CodedConcept("SQIEVAL", PRIVATE_SCHEME, "SQI Quality E
 _SQI_QUALITY_CODE = hd_sr.CodedConcept("111069", "DCM", "Image quality is suboptimal")
 
 # Umbral SQI para advertencia — leído en tiempo de importación para performance;
-# override posible vía TRANSDUCIN_SQI_MIN_WARN=<0-10> (escala 0-10, default 6)
-_SQI_WARN_THRESHOLD = float(os.environ.get("TRANSDUCIN_SQI_MIN_WARN", "6")) / 10.0
+# override posible vía TRANSDUCIN_SQI_MIN_WARN=<0-10> (escala 0-10, default 5)
+# Mismo umbral que la compuerta de disco (opt_extractor._DISC_SQI_MEAN_MIN): ~ «QI: NG» del Revo
+_SQI_WARN_THRESHOLD = float(os.environ.get("TRANSDUCIN_SQI_MIN_WARN", "5")) / 10.0
 
 # Procedimiento reportado
 _OCT_PROC = hd_sr.CodedConcept("700070005", "SCT", "Optical coherence tomography of retina")

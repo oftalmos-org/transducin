@@ -18,7 +18,7 @@
 #   TRANSDUCIN_PGVECTOR_DSN    (requerida para /store-summary)
 #   TRANSDUCIN_EMBEDDING_URL   (opcional; si ausente embedding → NULL)
 #   TRANSDUCIN_EMBEDDING_DIM   (default 768)
-#   TRANSDUCIN_SQI_MIN_WARN    (default 6, escala 0-10)
+#   TRANSDUCIN_SQI_MIN_WARN    (default 5, escala 0-10)
 #
 # Uso:
 #   python -m transducin.api
@@ -56,7 +56,7 @@ _PGVECTOR_DSN = os.environ.get("TRANSDUCIN_PGVECTOR_DSN", "")
 _EMBEDDING_URL = os.environ.get("TRANSDUCIN_EMBEDDING_URL", "")
 _EMBEDDING_DIM = int(os.environ.get("TRANSDUCIN_EMBEDDING_DIM", "768"))
 _API_PORT = int(os.environ.get("TRANSDUCIN_API_PORT", "8004"))
-_SQI_WARN_THRESH = float(os.environ.get("TRANSDUCIN_SQI_MIN_WARN", "6")) / 10.0
+_SQI_WARN_THRESH = float(os.environ.get("TRANSDUCIN_SQI_MIN_WARN", "5")) / 10.0
 
 # SR TID 1500 measurement codes — usados para identificar mediciones en ContentSequence
 # Cada conjunto lleva el código corregido y el que se emitía antes de la auditoría de
