@@ -855,7 +855,13 @@ def extract_from_opt(
                 b_center=b_center,
                 a_center=a_center,
             )
-            if prnfl is not None and prnfl.has_data():
+            _sectors = (prnfl.global_avg, prnfl.superior, prnfl.inferior, prnfl.nasal, prnfl.temporal) if prnfl else ()
+            if prnfl is not None and prnfl.has_data() and any(v is None for v in _sectors):
+                # El anillo de 3.4 mm se sale del volumen (disco cerca del borde de un cubo ancho): un sector queda
+                # vacío y el global saldría sesgado. No se da RNFL; el C/D se calcula igual.
+                cd.add_note("ASSUMED: RNFL peripapillar omitido — el anillo de 3.4 mm sale del volumen (sector vacío)")
+                logger.info("RNFL peripapillar omitido: anillo fuera del volumen en %s", filepath.name)
+            elif prnfl is not None and prnfl.has_data():
                 cd.rnfl = prnfl
                 cd.add_note(
                     f"CONFIRMED: RNFL peripapillar (3.4mm ring) "
