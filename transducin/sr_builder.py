@@ -547,7 +547,7 @@ def _build_biometry_group(
 ) -> hd_sr.MeasurementsAndQualitativeEvaluations | None:
     """Grupo TID 1501 para biometría: AL, CCT, K1/K2 (potencia en D), ACD, LT, WTW, pupila, SD y tomas válidas.
 
-    Con ``low_quality`` (en Revo, SQI de retina bajo = «QI: NG») lleva la evaluación 111069.
+    Con ``low_quality`` lleva la evaluación 111069 (el «QI» del Revo todavía no se lee del .opt).
     """
     lat = data.laterality or "R"
     site = [_finding_site(_SITE_EYE, lat)]

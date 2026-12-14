@@ -5,22 +5,29 @@ Biometría (archivos BMETR; cada `.opt` trae las tomas del ojo del archivo):
 
 - ``S0``…``S9``: una toma cada uno. Byte 0 = toma válida (el equipo la usa en el promedio). Luego 5 × (float64 +
   byte de marca): fila de la córnea anterior, córnea posterior, cristalino anterior, cristalino posterior y retina,
-  cada una en su propia imagen ``T``. 993 o más = superficie no encontrada (p. ej. cristalino posterior).
+  cada una en su propia imagen ``T``. 0 o 993 y más = superficie no encontrada (p. ej. cristalino posterior; en un
+  ojo con LIO el cristalino anterior suele venir en 0 y el posterior en 993).
 - ``CEP``: uint32 con el número de imágenes ``T`` y luego un float32 por imagen: profundidad óptica (mm) de la ventana.
   La posición óptica de una superficie es ``CEP[imagen] − fila × tamaño de píxel``.
 - ``BPARAMS`` id 9: tamaño de píxel axial en mm ópticos.
 - ``WTW``: 4 puntos (x, y) float32 en píxeles de la imagen de cámara: bordes del limbo y de la pupila. Los del limbo
   están siempre a 138 px (13.6 mm, el valor por defecto del equipo): el WTW no se mide ahí y **no se usa**. Si el
   operador edita WTW o pupila en el equipo, el valor editado no queda en el ``.opt``; la pupila que se lee es la medida.
-- ``TOMOSQIR``: uint32 + float32 por imagen de retina: SQI de la ventana de retina (el «QI» de la biometría).
+- ``TOMOSQIR``: uint32 + float32 por imagen: SQI de la ventana de retina. **No es el «QI» del equipo**: un ojo con
+  «QI: NG» tiene 0.59 y dos con «QI 4» tienen 0.34–0.38. Se lee solo como dato en la nota; el QI no se reproduce.
 
 Las 31 imágenes ``T`` van en 5 grupos de 6 más una: córnea en T0, T6, …, T30, cristalino anterior y posterior en
 T6g+1/T6g+2 (tomas pares) o T6g+5/T6g+4 (tomas impares) y retina en T6g+3. Cada grupo sirve a 2 tomas.
 
-AL y CCT no usan un índice fijo sino una recta sobre el camino óptico (como los biómetros ópticos, para que la AL sea
-comparable con la de ultrasonido); ACD y LT usan un índice de grupo. Calibrado con 39 tomas válidas de 4 ojos fáquicos
-de 2 pacientes (26-feb y 26-oct-2026, AL 25.1–27.2 mm), contra la tabla por toma del equipo: AL ≤ 6 µm, ACD ≤ 8 µm,
-LT ≤ 11 µm, CCT ≤ 1 µm. Con un índice fijo la AL de un ojo de 27 mm salía 0.11 mm corta. Falta un pseudofáquico.
+AL, ACD, LT y CCT no usan un índice fijo sino una recta sobre el camino óptico (como los biómetros ópticos, para que
+la AL sea comparable con la de ultrasonido). Calibrado con las tomas de 5 ojos fáquicos de 3 pacientes (26-feb,
+15-may y 26-oct-2026; AL 23.3–27.2 mm, LT 3.6–4.6 mm) contra la tabla por toma del equipo: AL ≤ 10 µm, ACD ≤ 8 µm,
+LT ≤ 5 µm, CCT ≤ 1 µm. Con índices fijos la AL salía hasta 0.11 mm desviada y el LT de un cristalino de 4.5 mm 30 µm.
+
+**Pseudofáquicos.** El tipo de ojo (fáquico, LIO acrílica…) lo elige el operador en el equipo y **no queda en el
+``.opt``**. En un ojo con LIO el equipo corrige la AL (+0.094 mm en el único caso visto, LIO acrílica) y la recta
+fáquica sale corta. Si el cristalino no se encuentra en la mitad de las tomas válidas (``lens_found=False``: LIO o
+afaquia) no se dan ACD ni LT, igual que el «---» del equipo, y la AL de las tomas no se usa: falta el tipo de ojo.
 
 Topografía (tipo ``anterior`` con chunk ``TOPOCOREL``): 16 meridianos en los cortes 0–15, cada 11.25°. La escala
 axial de la córnea es ``axial_um / 1.369``. Se dan solo Km anterior, K posterior media y CCT, que coinciden con el
@@ -40,18 +47,17 @@ from transducin.revo_opt_reader import _decompress_block
 # ── Biometría ─────────────────────────────────────────────────────────────────
 BIO_PX_MM_DEFAULT = 0.00372  # tamaño de píxel axial si falta BPARAMS id 9
 # Calibrado con 39 tomas válidas de 4 ojos fáquicos de 2 pacientes (26-feb y 26-oct-2026) contra el equipo
-AL_OPL_SLOPE = 0.77922  # AL (mm) = AL_OPL_SLOPE × camino óptico córnea→retina (mm) + AL_OPL_OFFSET_MM
-AL_OPL_OFFSET_MM = -1.5901
+AL_OPL_SLOPE = 0.77669  # AL (mm) = AL_OPL_SLOPE × camino óptico córnea→retina (mm) + AL_OPL_OFFSET_MM
+AL_OPL_OFFSET_MM = -1.49891
+ACD_OPL_SLOPE = 0.73182  # ACD (mm) = pendiente × camino óptico córnea anterior→cristalino anterior + offset
+ACD_OPL_OFFSET_MM = -0.04077
+LT_OPL_SLOPE = 0.72300  # LT (mm) = pendiente × camino óptico del cristalino + offset
+LT_OPL_OFFSET_MM = -0.14467
 CCT_OPL_SLOPE = 0.7449  # CCT (mm) = CCT_OPL_SLOPE × camino óptico de la córnea (mm) + CCT_OPL_OFFSET_MM
 CCT_OPL_OFFSET_MM = 0.0096
-ACD_GROUP_INDEX = 1.3808  # índices de grupo (mm ópticos → mm físicos)
-LT_GROUP_INDEX = 1.4358
 ROW_NOT_FOUND = 993.0  # fila ≥ este valor: superficie no encontrada
 # Escala deducida (no leída del archivo) de la imagen de cámara: pupila 6.41 mm vs 6.4 del equipo (26-oct-2026)
 WTW_MM_PER_PX = 0.0986
-# Calidad: el equipo marcó «QI: NG» una biometría con SQI de retina mínimo 0.586 (las buenas, ≥ 0.673). Umbral
-# provisional, de un solo caso NG.
-BIO_RETINA_SQI_MIN = 0.6
 
 # ── Topografía ────────────────────────────────────────────────────────────────
 TOPO_CORNEA_INDEX = 1.369  # índice para la escala axial de la córnea
@@ -158,11 +164,11 @@ class BiometrySummary:
     wtw_mm: float | None = None  # no se llena: el .opt solo trae el valor por defecto (ver docstring del módulo)
     pupil_mm: float | None = None
     retina_sqi_min: float | None = None
-    low_quality: bool = False
+    lens_found: bool = True  # cristalino en ≥ la mitad de las tomas válidas; False = LIO o afaquia
 
 
 def _found(v: float) -> bool:
-    return math.isfinite(v) and 0 <= v < ROW_NOT_FOUND
+    return math.isfinite(v) and 0 < v < ROW_NOT_FOUND
 
 
 def compute_take(
@@ -171,8 +177,6 @@ def compute_take(
     rows: list[float],
     cep: list[float],
     px_mm: float,
-    acd_index: float = ACD_GROUP_INDEX,
-    lt_index: float = LT_GROUP_INDEX,
 ) -> BiometryTake | None:
     """AL, ACD, LT y CCT de una toma. ``None`` si sus imágenes no están en ``CEP``."""
     imgs = take_images(i)
@@ -185,15 +189,15 @@ def compute_take(
         return cep[img] - row * px_mm
 
     al = AL_OPL_SLOPE * (pos(c_img, ca) - pos(r_img, ret)) + AL_OPL_OFFSET_MM if _found(ca) and _found(ret) else None
-    acd = (pos(c_img, ca) - pos(la_img, la)) / acd_index if _found(ca) and _found(la) else None
-    lt = (pos(la_img, la) - pos(lp_img, lp)) / lt_index if _found(la) and _found(lp) else None
+    acd = ACD_OPL_SLOPE * (pos(c_img, ca) - pos(la_img, la)) + ACD_OPL_OFFSET_MM if _found(ca) and _found(la) else None
+    lt = LT_OPL_SLOPE * (pos(la_img, la) - pos(lp_img, lp)) + LT_OPL_OFFSET_MM if _found(la) and _found(lp) else None
     cct = (CCT_OPL_SLOPE * (cp - ca) * px_mm + CCT_OPL_OFFSET_MM) * 1000.0 if _found(ca) and _found(cp) else None
     return BiometryTake(i, valid, al, acd, lt, cct)
 
 
-def _mean_sd(values: list[float | None]) -> tuple[float | None, float | None]:
+def _mean_sd(values: list[float | None], min_found: int = 1) -> tuple[float | None, float | None]:
     v = [x for x in values if x is not None]
-    if not v:
+    if not v or len(v) < min_found:
         return None, None
     mean = float(np.mean(v))
     sd = float(np.std(v, ddof=1)) if len(v) >= 2 else None
@@ -201,12 +205,18 @@ def _mean_sd(values: list[float | None]) -> tuple[float | None, float | None]:
 
 
 def summarize_takes(takes: list[BiometryTake]) -> BiometrySummary:
-    """Promedio y SD muestral sobre las tomas válidas."""
+    """Promedio y SD muestral sobre las tomas válidas.
+
+    ACD y LT solo si el cristalino se encontró en al menos la mitad de las tomas válidas (si no, el equipo los da como
+    «---» o incierto). LT en menos tomas que ACD es normal en fáquicos (cristalino posterior poco visible).
+    """
     ok = [t for t in takes if t.valid]
     s = BiometrySummary(takes=takes, n_valid=len(ok))
+    half = max(1, math.ceil(len(ok) / 2))
     s.al_mm, s.al_sd_mm = _mean_sd([t.al_mm for t in ok])
-    s.acd_mm, s.acd_sd_mm = _mean_sd([t.acd_mm for t in ok])
-    s.lt_mm, s.lt_sd_mm = _mean_sd([t.lt_mm for t in ok])
+    s.acd_mm, s.acd_sd_mm = _mean_sd([t.acd_mm for t in ok], half)
+    s.lt_mm, s.lt_sd_mm = _mean_sd([t.lt_mm for t in ok], half)
+    s.lens_found = not ok or s.acd_mm is not None
     s.cct_um, s.cct_sd_um = _mean_sd([t.cct_um for t in ok])
     return s
 
@@ -247,7 +257,6 @@ def extract_biometry(data: bytes, chunks: dict[str, dict]) -> BiometrySummary | 
     s = summarize_takes(takes)
     _wtw_default, s.pupil_mm = read_wtw(data, chunks)
     s.retina_sqi_min = read_retina_sqi_min(data, chunks)
-    s.low_quality = s.retina_sqi_min is not None and s.retina_sqi_min < BIO_RETINA_SQI_MIN
     return s
 
 
