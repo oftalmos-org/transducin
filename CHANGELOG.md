@@ -8,7 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added (biometría y topografía del Revo, dic-2026)
-- Biometría Revo: de las 10 tomas (`S0`…`S9`) y la profundidad de ventana de cada imagen (`CEP`) salen por toma AL, ACD, LT y CCT; se guardan ACD y LT (promedio de tomas válidas), las SD de AL/ACD/LT/CCT y el número de tomas válidas. AL y CCT siguen saliendo de MYOPI. Índices de grupo calibrados con 20 tomas de un ojo fáquico (26-feb-2026): AL ≤ 12 µm, ACD ≤ 7 µm, LT ≤ 4 µm por toma frente al equipo. Falta confirmarlos con más ojos, sobre todo pseudofáquicos
+- Biometría Revo: de las 10 tomas (`S0`…`S9`) y la profundidad de ventana de cada imagen (`CEP`) salen por toma AL, ACD, LT y CCT; se guardan ACD y LT (promedio de tomas válidas), las SD de AL/ACD/LT/CCT y el número de tomas válidas. AL y CCT siguen saliendo de MYOPI. Índices de grupo calibrados con 20 tomas de los dos ojos fáquicos de un paciente (26-feb-2026): AL ≤ 12 µm, ACD ≤ 7 µm, LT ≤ 4 µm por toma frente al equipo. Falta confirmarlos con más ojos, sobre todo pseudofáquicos
 - Biometría Revo: WTW y pupila del chunk `WTW` (escala de cámara deducida, 0.0986 mm/px)
 - Topografía Revo (anterior con `TOPOCOREL`): Km anterior (círculo de 3 mm, escala axial / 1.369), K posterior media y paquimetría central, en un grupo `Transducin-topography-`. `TopoTQF` ≠ 1 marca la calidad como subóptima. Contra el equipo (26-feb-2026): Km OD 43.08 / OS 42.87 (equipo 42.7 / 42.9), K posterior −6.09 / −6.01 (−6.1), CCT 545 / 559 (546 / 559). Kf/Ks/eje/excentricidad no se mandan
 - SR: códigos SNOMED-CT `363948008` (ACD), `370959001` (LT), `251713001` (WTW) y privados `PUPILD`, `ALSD`, `ACDSD`, `LTSD`, `CCTSD`, `BIONSCANS`, `TOPOKM`, `TOPOKPOST`

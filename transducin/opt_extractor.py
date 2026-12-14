@@ -191,7 +191,7 @@ def _apply_biometry_takes(cd: OCTClinicalData, bio) -> None:
     cd.add_note(
         f"CONFIRMED: biometría por toma ({bio.n_valid} válidas de {len(bio.takes)}) — ACD {f(bio.acd_mm)}±{f(bio.acd_sd_mm)} mm, "
         f"LT {f(bio.lt_mm)}±{f(bio.lt_sd_mm)} mm, SD AL {f(bio.al_sd_mm)} mm, SD CCT {f(bio.cct_sd_um, 1)} µm "
-        "(índices calibrados con 20 tomas de un ojo fáquico, 26-feb-2026)"
+        "(índices calibrados con 20 tomas de los dos ojos fáquicos de un paciente, 26-feb-2026)"
     )
     if bio.wtw_mm is not None or bio.pupil_mm is not None:
         cd.add_note(
