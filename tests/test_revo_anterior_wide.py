@@ -64,3 +64,10 @@ def test_noel_copy_stamp():
 
 def test_unparseable_still_none():
     assert _parse_revo_filename("foto_suelta.opt") is None
+
+
+def test_anterior_wide_16mm_is_anterior_not_ultra_wide():
+    # «anterior wide» real del Revo: 6 posiciones × 8192 A-scans, 16 mm, 3.724 µm/px
+    assert is_anterior_volume({"axial_um": 3.724, "scan_width_mm": 16.0, "n_bscans": 6, "n_ascans": 8192})
+    # línea de retina larga: 1×10240 a 14 mm y 2.8 µm/px sigue siendo retina
+    assert not is_anterior_volume({"axial_um": 2.8, "scan_width_mm": 14.0, "n_bscans": 1, "n_ascans": 10240})

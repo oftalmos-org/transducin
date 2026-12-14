@@ -644,12 +644,14 @@ def extract_from_opt(
                     new_type = "macular"  # REVO60 macular
                 elif n_frames in (304, 319, 320) and n_ascans <= 320:
                     new_type = "angio"  # REVO60 OCTA: 304×304; FC130 OCTA: 319/320×320
-                elif n_ascans >= 4096:
-                    new_type = "ultra_wide"
                 elif n_frames <= 8 and n_ascans >= 1024 and is_anterior_wide(params):
                     new_type = "anterior"
                 elif is_anterior_volume(params):
-                    new_type = "anterior"  # topografía / segmento anterior: nunca SR macular
+                    # topografía / segmento anterior: nunca SR macular. Va antes de ultra_wide: el «anterior wide»
+                    # de 6×8192 a 16 mm y 3.724 µm/px salía ultra_wide (comparado con el reporte del Revo, 26-feb-2026)
+                    new_type = "anterior"
+                elif n_ascans >= 4096:
+                    new_type = "ultra_wide"
                 elif n_frames <= 8 and n_ascans >= 1024:
                     new_type = "wide_field"
                 elif n_frames <= 25 and n_ascans >= 512:
