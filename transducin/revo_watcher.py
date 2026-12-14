@@ -292,8 +292,8 @@ def process_opt(
 
     # 3. Generar SR TID 1500
     sr_path: Path | None = None
-    if cd.study_type == "unknown" and not cd.has_measurements():
-        logger.info("  SR omitido: tipo unknown sin mediciones.")
+    if not cd.has_measurements():
+        logger.info("  SR omitido: tipo '%s' sin mediciones.", cd.study_type or "sin tipo")
     else:
         try:
             import pydicom
@@ -427,8 +427,8 @@ def _dry_run_single(opt_path: Path, output_dir: Path, noel_index: dict[str, str]
 
     # SR
     print("\n--- SR TID 1500 ---")
-    if not cd.has_measurements() and cd.study_type == "unknown":
-        print("  OMITIDO: tipo unknown sin mediciones")
+    if not cd.has_measurements():
+        print(f"  OMITIDO: tipo {cd.study_type or 'sin tipo'} sin mediciones")
         return
 
     try:

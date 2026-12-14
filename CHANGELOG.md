@@ -7,6 +7,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed (rótulos para Gass, dic-2026)
+- Revo: los volúmenes de pocas posiciones (< 100 cortes) con resolución axial de segmento anterior (≥ 3.3 µm/px) se clasifican como `anterior`. Antes la topografía de 28 cortes quedaba como `macular` por el «OCT» del nombre del archivo y el SR medía «grosor foveal» sobre la córnea. Confirmado en la PC del Revo (2026-12-13): las 3 topografías del 10-dic son 28×1024 a 3.724 µm/px; los cubos de retina, 2.444 o 2.8 µm/px; ~60 volúmenes 18×1024 a 3.724 µm/px (tokens OCT/HD_LINE) que salían «hd_line» pasan a «anterior», y el titular confirmó viendo 3 de ellos que son córnea. Además, se leen los nombres con sello de hora de copia al final
+- `ProtocolName` nunca queda vacío (`unknown` si no hay tipo) y `TOPO`/`ANTERIOR` se escriben como `anterior` (antes `anterior_segment`, que Gass no reconocía)
+- No se genera ni se sube un SR sin ningún número (antes solo se omitía si el tipo era `unknown`; con tipo vacío salían SR vacíos)
+- La capa de fibras de un cubo macular usa códigos privados `MRNFLAVG`/`MRNFLSUP`/`MRNFLINF`/`MRNFLNAS`/`MRNFLTEMP`; `131264`–`131268` quedan solo para la RNFL peripapilar. **Un lector que tomaba la mRNFL por `131264` debe cambiar**
+- Revo: nuevo tipo `wide_3d` para el «Widefield 3D / Photo» (256×768, 12 mm), que antes salía `macular` (o `optic_nerve` por el nombre de archivo, que es el que puso Transducin al moverlo a processed). Como en el reporte del equipo, el SR lleva ETDRS/GCIPL de mácula y RNFL peripapilar + disco
+- Revo: con señal mala (SQI media < 0.5 o más de la mitad de los cortes < 0.5; equivale al «QI: NG» del equipo) las medidas de disco se mandan igual pero marcadas con DCM `111069` (calidad subóptima). Comprobado con un caso real: Revo NFL 45 / C/D 0.05 / C/D V 0.10, Transducin 46 / 0.05 / 0.10. Sin disco marcado en `DMARKERS` (≥ 10 cortes) no se mide disco
+- Revo: si el anillo de RNFL de 3.4 mm sale del volumen (disco cerca del borde), no se da RNFL pero sí el C/D (antes un sector vacío hacía fallar todo el bloque)
+- `docs/contrato-sr-y-protocolos.md`: tipos de estudio, códigos del SR por grupo, códigos viejos y por qué el Spectralis no trae C/D
+
 ### Changed (terminología del SR)
 - Los códigos de medición del SR se corrigen tras auditarlos: los SNOMED-CT que se emitían no existen (y `252416005`, usado como procedimiento, es «Histopathology test»). La rejilla ETDRS pasa a LOINC (`57109-1` a `57117-4`, uno por subcampo), el RNFL a DCM (`131264` a `131268`, uno por sector), C/D, C/D vertical, longitud axial, CCT, K1, K2 y el procedimiento a conceptos SNOMED-CT reales, y la calidad de imagen a DCM `111029`. El mGCIPL, sin código estándar, usa códigos privados `99OFTALMOS`; el mínimo foveal de Cirrus sale como `MGCIPLMIN` y ya no se confunde con un promedio. Nasal y temporal dejan de llevar modificador topográfico. **Los SR nuevos no son legibles por lectores que solo conozcan los códigos anteriores**; `api.py` y `verify_sr.py` leen ambos, y los SR ya guardados no se modifican
 - Pendiente: DCM `111029` pide rango 0-100 y unidad `%`; el SQI sigue en su escala 0-1

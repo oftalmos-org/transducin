@@ -253,7 +253,7 @@ import pydicom
 from pydicom.dataset import Dataset, FileMetaDataset
 from pydicom.uid import generate_uid
 
-from transducin.clinical_data import study_description_label
+from transducin.clinical_data import normalize_study_type, protocol_name, study_description_label
 from transducin.dicom_config import (
     MANUFACTURER,
     MANUFACTURER_OPTOPOL,
@@ -1614,6 +1614,7 @@ def build_dicom_oct(
     """
     if not bscans:
         raise ValueError("No hay B-scans para construir el DICOM.")
+    study_type = normalize_study_type(study_type)
 
     n_frames = len(bscans)
     height, width = bscans[0].shape
@@ -1660,12 +1661,14 @@ def build_dicom_oct(
     ds.SeriesInstanceUID = generate_uid()
     ds.SeriesNumber = 1
     _lat_str = "OD" if laterality == "R" else "OS"
-    _type_lbl = study_type.replace("_", " ").title() if study_type else "OCT"
+    _type_lbl = study_type.replace("_", " ").title() if study_type and study_type != "unknown" else "OCT"
+    if study_type == "wide_3d":
+        _type_lbl = "Widefield 3D"  # nombre del protocolo en el Revo («Widefield 3D / Photo», 12 mm)
     ds.SeriesDescription = f"Revo FC130 {_type_lbl} {_lat_str}"
     ds.SeriesDate = study_date
     ds.SeriesTime = study_time
     ds.Modality = "OPT"
-    ds.ProtocolName = study_type
+    ds.ProtocolName = protocol_name(study_type)  # nunca vacío: Gass clasifica por este campo
     ds.BodyPartExamined = "EYE ANTERIOR SEGMENT" if study_type in ("anterior", "anterior_segment") else "EYE"
 
     from pydicom.dataset import Dataset as DicomDataset
@@ -1818,6 +1821,7 @@ def build_dicom_enface(
 
     if image.ndim != 2:
         raise ValueError(f"build_dicom_enface espera array 2D, recibió shape={image.shape}")
+    study_type = normalize_study_type(study_type)
 
     height, width = image.shape
 
@@ -1861,7 +1865,7 @@ def build_dicom_enface(
     ds.SeriesDate = study_date
     ds.SeriesTime = study_time
     ds.Modality = "OP"  # Ophthalmic Photography
-    ds.ProtocolName = study_type
+    ds.ProtocolName = protocol_name(study_type)  # nunca vacío: Gass clasifica por este campo
     ds.BodyPartExamined = "EYE ANTERIOR SEGMENT" if study_type in ("anterior", "anterior_segment") else "EYE"
 
     from pydicom.dataset import Dataset as DicomDataset

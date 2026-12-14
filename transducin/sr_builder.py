@@ -28,8 +28,13 @@
 #   Anillo interno superior/nasal/inferior/temporal  LN 57110-9/57111-7/57112-5/57113-3
 #   Anillo externo superior/nasal/inferior/temporal  LN 57114-1/57115-8/57116-6/57117-4
 #
-# RNFL — DCM (CID 4283):
+# RNFL peripapilar (disco: anillo de 3.4 mm o cubo ONH) — DCM (CID 4283):
 #   Promedio/inferior/superior/temporal/nasal   DCM 131264/131265/131266/131267/131268
+#   Sitio: Optic nerve head. Solo el disco usa estos códigos.
+#
+# mRNFL (capa de fibras medida en un cubo macular) — privado 99OFTALMOS, para que nunca
+# se confunda con la del disco:
+#   MRNFLAVG / MRNFLSUP / MRNFLINF / MRNFLNAS / MRNFLTEMP   — sitio: Retina
 #
 # SNOMED-CT (comprobados contra la edición internacional):
 #   C/D ratio    247225001 — Optic cup/disc ratio
@@ -121,6 +126,15 @@ _RNFL_SUPERIOR_CODE = hd_sr.CodedConcept("131266", "DCM", "RNFL superior sector 
 _RNFL_TEMPORAL_CODE = hd_sr.CodedConcept("131267", "DCM", "RNFL temporal sector thickness")
 _RNFL_NASAL_CODE = hd_sr.CodedConcept("131268", "DCM", "RNFL nasal sector thickness")
 
+# ── mRNFL macular (privado 99OFTALMOS) ───────────────────────────────────────
+# Los DCM 131264-131268 son RNFL peripapilar; la capa de fibras de un cubo macular es otra
+# magnitud y lleva código propio.
+_MRNFL_AVG_CODE = hd_sr.CodedConcept("MRNFLAVG", PRIVATE_SCHEME, "Macular RNFL average thickness")
+_MRNFL_SUPERIOR_CODE = hd_sr.CodedConcept("MRNFLSUP", PRIVATE_SCHEME, "Macular RNFL superior sector thickness")
+_MRNFL_INFERIOR_CODE = hd_sr.CodedConcept("MRNFLINF", PRIVATE_SCHEME, "Macular RNFL inferior sector thickness")
+_MRNFL_NASAL_CODE = hd_sr.CodedConcept("MRNFLNAS", PRIVATE_SCHEME, "Macular RNFL nasal sector thickness")
+_MRNFL_TEMPORAL_CODE = hd_sr.CodedConcept("MRNFLTEMP", PRIVATE_SCHEME, "Macular RNFL temporal sector thickness")
+
 # ── Disco óptico (SNOMED-CT) ──────────────────────────────────────────────────
 _CD_CODE = hd_sr.CodedConcept("247225001", "SCT", "Optic cup/disc ratio")
 _VCDR_CODE = hd_sr.CodedConcept("370937003", "SCT", "Vertical cup disc ratio")
@@ -165,8 +179,9 @@ _SQI_QUALITY_NAME = hd_sr.CodedConcept("SQIEVAL", PRIVATE_SCHEME, "SQI Quality E
 _SQI_QUALITY_CODE = hd_sr.CodedConcept("111069", "DCM", "Image quality is suboptimal")
 
 # Umbral SQI para advertencia — leído en tiempo de importación para performance;
-# override posible vía TRANSDUCIN_SQI_MIN_WARN=<0-10> (escala 0-10, default 6)
-_SQI_WARN_THRESHOLD = float(os.environ.get("TRANSDUCIN_SQI_MIN_WARN", "6")) / 10.0
+# override posible vía TRANSDUCIN_SQI_MIN_WARN=<0-10> (escala 0-10, default 5)
+# Mismo umbral que la compuerta de disco (opt_extractor._DISC_SQI_MEAN_MIN): ~ «QI: NG» del Revo
+_SQI_WARN_THRESHOLD = float(os.environ.get("TRANSDUCIN_SQI_MIN_WARN", "5")) / 10.0
 
 # Procedimiento reportado
 _OCT_PROC = hd_sr.CodedConcept("700070005", "SCT", "Optical coherence tomography of retina")
@@ -214,6 +229,14 @@ _RNFL_SECTORS = [
     ("inferior", "RNFL inferior sector", _RNFL_INFERIOR_CODE, _MOD_INFERIOR),
     ("nasal", "RNFL nasal sector", _RNFL_NASAL_CODE, None),
     ("temporal", "RNFL temporal sector", _RNFL_TEMPORAL_CODE, None),
+]
+
+_MRNFL_SECTORS = [
+    ("global_avg", "mRNFL global average", _MRNFL_AVG_CODE, None),
+    ("superior", "mRNFL superior sector", _MRNFL_SUPERIOR_CODE, _MOD_SUPERIOR),
+    ("inferior", "mRNFL inferior sector", _MRNFL_INFERIOR_CODE, _MOD_INFERIOR),
+    ("nasal", "mRNFL nasal sector", _MRNFL_NASAL_CODE, None),
+    ("temporal", "mRNFL temporal sector", _MRNFL_TEMPORAL_CODE, None),
 ]
 
 _GCLIPL_SECTORS = [
@@ -330,7 +353,7 @@ def _build_macular_group(
 
     # mRNFL macular (de scan macular, no peripapillar)
     if data.rnfl is not None and data.study_type in ("macular", "rnfl", "oct"):
-        for attr, label, code, mod in _RNFL_SECTORS:
+        for attr, label, code, mod in _MRNFL_SECTORS:
             val = getattr(data.rnfl, attr, None)
             if val is not None:
                 measurements.append(
@@ -338,7 +361,7 @@ def _build_macular_group(
                         code,
                         val,
                         _UM,
-                        f"mRNFL-{label}",
+                        label,
                         finding_sites=[_finding_site(_SITE_RETINA, lat, mod)],
                     )
                 )
@@ -373,7 +396,7 @@ def _build_macular_group(
             )
         )
         # Advertencia cualitativa cuando SQI < umbral configurable
-        if data.sqi_mean < _SQI_WARN_THRESHOLD:
+        if data.sqi_mean < _SQI_WARN_THRESHOLD or data.low_quality:
             qualitative_evals.append(
                 hd_sr.QualitativeEvaluation(
                     name=_SQI_QUALITY_NAME,
@@ -402,7 +425,7 @@ def _build_peripapillary_group(
 
     # RNFL peripapillar (scan optic_nerve = Cirrus ONH cube,
     #                     rnfl_circle    = Spectralis / Topcon circle scan 3.4 mm)
-    if data.rnfl is not None and data.study_type in ("optic_nerve", "rnfl_circle"):
+    if data.rnfl is not None and data.study_type in ("optic_nerve", "rnfl_circle", "wide_3d"):
         for attr, label, code, mod in _RNFL_SECTORS:
             val = getattr(data.rnfl, attr, None)
             if val is not None:
@@ -491,11 +514,16 @@ def _build_peripapillary_group(
     if not measurements:
         return None
 
+    # Calidad subóptima (QI NG): el visor no debe usar estas medidas en la progresión
+    poor = data.low_quality or (data.sqi_mean is not None and 0 < data.sqi_mean < _SQI_WARN_THRESHOLD)
+    qualitative_evals = [hd_sr.QualitativeEvaluation(name=_SQI_QUALITY_NAME, value=_SQI_QUALITY_CODE)] if poor else None
+
     return hd_sr.MeasurementsAndQualitativeEvaluations(
         tracking_identifier=_make_tracking(f"Transducin-peripapillary-{lat}-{data.study_date}"),
         finding_sites=[_finding_site(_SITE_OPTIC_HEAD, lat)],
         algorithm_id=_algo_id(data.vendor, data.source_file),
         measurements=measurements,
+        qualitative_evaluations=qualitative_evals,
     )
 
 
@@ -909,7 +937,7 @@ if __name__ == "__main__":
         etdrs_vals = [v for c in ("57110-9", "57111-7", "57112-5", "57113-3") for v in find_values(sr1r, c)]
         check("ETDRS sectores presentes", len(etdrs_vals) >= 4, f"n={len(etdrs_vals)}")
 
-        rnfl_vals = find_values(sr1r, "131264")
+        rnfl_vals = find_values(sr1r, "MRNFLAVG")
         check("mRNFL global 95.3", 95.3 in rnfl_vals, f"encontrados: {rnfl_vals}")
 
         gclipl_vals = find_values(sr1r, "MGCIPLAVG")

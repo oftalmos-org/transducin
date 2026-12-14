@@ -17,6 +17,10 @@ def pick_reference(paths: Iterable[Path], laterality: str = "", study_type: str 
     """
     import pydicom
 
+    from transducin.clinical_data import normalize_study_type
+
+    study_type = normalize_study_type(study_type)
+
     datasets = []
     for p in paths:
         try:
@@ -30,7 +34,7 @@ def pick_reference(paths: Iterable[Path], laterality: str = "", study_type: str 
         return (
             1 if str(getattr(ds, "Modality", "")) == "OPT" else 0,
             1 if laterality and str(getattr(ds, "Laterality", "")) == laterality else 0,
-            1 if study_type and str(getattr(ds, "ProtocolName", "")) == study_type else 0,
+            1 if study_type and normalize_study_type(str(getattr(ds, "ProtocolName", ""))) == study_type else 0,
             int(getattr(ds, "NumberOfFrames", 1) or 1),
         )
 

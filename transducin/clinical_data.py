@@ -25,11 +25,24 @@ _STUDY_TYPE_LABEL: dict[str, str] = {
     "fundus": "Fundus Photography",
     "biometry": "Biometry",
     "anterior": "OCT Anterior Segment",
+    "wide_3d": "OCT Widefield 3D",
     "ganglion_cell": "OCT Ganglion Cell",
     "visual_field": "Visual Field",
     "unknown": "OCT",
 }
 _LAT_LABEL: dict[str, str] = {"R": "OD", "L": "OS"}
+
+
+def normalize_study_type(study_type: str) -> str:
+    """Nombre canónico del tipo de estudio. «anterior_segment» (nombre viejo de TOPO/ANTERIOR) → «anterior»,
+    que es lo que Gass lee en ProtocolName."""
+    st = (study_type or "").strip().lower()
+    return "anterior" if st == "anterior_segment" else st
+
+
+def protocol_name(study_type: str) -> str:
+    """Valor de ProtocolName (0018,1030): nunca vacío. Sin tipo conocido → «unknown»."""
+    return normalize_study_type(study_type) or "unknown"
 
 
 def study_description_label(study_type: str, laterality: str) -> str:
@@ -41,7 +54,7 @@ def study_description_label(study_type: str, laterality: str) -> str:
         study_description_label("angio", "R")        → "OCTA OD"
         study_description_label("biometry", "")      → "Biometría"
     """
-    label = _STUDY_TYPE_LABEL.get(study_type or "unknown", "OCT")
+    label = _STUDY_TYPE_LABEL.get(normalize_study_type(study_type) or "unknown", "OCT")
     lat = _LAT_LABEL.get((laterality or "").upper(), "")
     return f"{label} {lat}".strip() if lat else label
 
@@ -135,6 +148,7 @@ class OCTClinicalData:
     cup_diam_h_mm: float | None = None  # Diámetro horizontal de la copa (mm)
     cup_diam_v_mm: float | None = None  # Diámetro vertical de la copa (mm)
     cup_method: str | None = None  # "dmarkers_plane" | "ilm_rim_threshold"
+    low_quality: bool = False  # señal mala (QI NG del Revo): medidas marcadas «calidad subóptima» en el SR
     sqi_mean: float | None = None  # SQI promedio del cubo (0–1); None si no disponible
 
     # Biometría (desde MYOPI JSON en archivos BMETR)
@@ -198,6 +212,24 @@ class OCTClinicalData:
                 self.disc_area_mm2 is not None,
                 self.axial_length_mm is not None,
                 self.cct_um is not None,
+                self.k1_mm is not None,
+                self.k2_mm is not None,
+                # Resto de medidas de disco que el SR también escribe (ADR-034)
+                any(
+                    getattr(self, f) is not None
+                    for f in (
+                        "rim_area_mm2",
+                        "cup_vol_mm3",
+                        "hcdr",
+                        "cup_area_mm2",
+                        "cup_depth_mean_mm",
+                        "cup_depth_max_mm",
+                        "disc_diam_h_mm",
+                        "disc_diam_v_mm",
+                        "cup_diam_h_mm",
+                        "cup_diam_v_mm",
+                    )
+                ),
             ]
         )
 

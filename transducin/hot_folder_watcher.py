@@ -337,8 +337,9 @@ def process_opt_file(
     # 3. Generar DICOM SR (solo para estudios con mediciones clínicas y NOEL ID conocido)
     sr_path: Path | None = None
     _study_uid: str = ""  # se asigna si resolve_study_uid tiene éxito
-    if clinical_data.study_type == "unknown" and not clinical_data.has_measurements():
-        logger.info("  SR omitido: tipo '%s' sin mediciones.", clinical_data.study_type)
+    if not clinical_data.has_measurements():
+        # Un SR sin números no aporta nada y Gass lo muestra como estudio vacío.
+        logger.info("  SR omitido: tipo '%s' sin mediciones.", clinical_data.study_type or "sin tipo")
     elif not clinical_data.noel_id:
         logger.warning("  SR omitido: noel_id desconocido — imagen DICOM guardada sin SR.")
     else:
@@ -620,6 +621,9 @@ def process_czm_file(
                 )
                 logger.info("  Extracción Cirrus: %d resultado(s)", len(clinical_results))
                 for cd in clinical_results:
+                    if not cd.has_measurements():
+                        logger.info("  SR omitido: %s %s sin mediciones.", cd.study_type or "sin tipo", cd.laterality)
+                        continue
                     try:
                         lat_tag = cd.laterality or "UNK"
                         sr_name = f"{noel_id}_{cd.study_type}_{lat_tag}_{cd.study_date}_SR.dcm"
@@ -689,6 +693,9 @@ def process_cirrus_pdf_file(
         sr_dir.mkdir(parents=True, exist_ok=True)
 
         for cd in clinical_results:
+            if not cd.has_measurements():
+                logger.info("  SR omitido: %s %s sin mediciones.", cd.study_type or "sin tipo", cd.laterality)
+                continue
             try:
                 stem = pdf_path.stem.replace(" ", "_")
                 sr_path = sr_dir / f"{stem}_{cd.laterality}_SR.dcm"
@@ -842,7 +849,7 @@ def _process_generic_oct_file(
         sr_dir.mkdir(parents=True, exist_ok=True)
         stem = path.stem.replace(" ", "_")
         for n, cd in enumerate(all_cd, 1):
-            if len(all_cd) > 1 and not cd.has_measurements():
+            if not cd.has_measurements():
                 continue
             try:
                 ref_ds = pick_reference(dcm_image_paths, cd.laterality or "", cd.study_type or "")
