@@ -1,0 +1,302 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Biometría y topografía corneal del Revo leídas de los chunks del `.opt`.
+
+Biometría (archivos BMETR; cada `.opt` trae las tomas del ojo del archivo):
+
+- ``S0``…``S9``: una toma cada uno. Byte 0 = toma válida (el equipo la usa en el promedio). Luego 5 × (float64 +
+  byte de marca): fila de la córnea anterior, córnea posterior, cristalino anterior, cristalino posterior y retina,
+  cada una en su propia imagen ``T``. 993 o más = superficie no encontrada (p. ej. cristalino posterior).
+- ``CEP``: uint32 con el número de imágenes ``T`` y luego un float32 por imagen: profundidad óptica (mm) de la ventana.
+  La posición óptica de una superficie es ``CEP[imagen] − fila × tamaño de píxel``.
+- ``BPARAMS`` id 9: tamaño de píxel axial en mm ópticos.
+- ``WTW``: 4 puntos (x, y) float32 en píxeles de la imagen de cámara: bordes del limbo y de la pupila.
+
+Las 31 imágenes ``T`` van en 5 grupos de 6 más una: córnea en T0, T6, …, T30, cristalino anterior y posterior en
+T6g+1/T6g+2 (tomas pares) o T6g+5/T6g+4 (tomas impares) y retina en T6g+3. Cada grupo sirve a 2 tomas.
+
+Los índices de grupo de abajo están **calibrados con 20 tomas de un ojo fáquico, 26-feb-2026** (los dos ojos de un
+mismo paciente, contra el reporte del equipo): AL ≤ 12 µm, ACD ≤ 7 µm, LT ≤ 4 µm, CCT ≤ 1 µm. Falta confirmarlos con
+más pacientes, sobre todo pseudofáquicos.
+
+Topografía (tipo ``anterior`` con chunk ``TOPOCOREL``): 16 meridianos en los cortes 0–15, cada 11.25°. La escala
+axial de la córnea es ``axial_um / 1.369``. Se dan solo Km anterior, K posterior media y CCT, que coinciden con el
+equipo; Kf/Ks/eje y excentricidad no se reproducen todavía y no se mandan.
+"""
+
+from __future__ import annotations
+
+import math
+import struct
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from transducin.revo_opt_reader import _decompress_block
+
+# ── Biometría ─────────────────────────────────────────────────────────────────
+BIO_PX_MM_DEFAULT = 0.00372  # tamaño de píxel axial si falta BPARAMS id 9
+# Índices de grupo (mm ópticos → mm físicos), calibrados con 20 tomas de un ojo fáquico, 26-feb-2026
+AL_GROUP_INDEX = 1.3644
+ACD_GROUP_INDEX = 1.3808
+LT_GROUP_INDEX = 1.4358
+CCT_GROUP_INDEX = 1.3202
+ROW_NOT_FOUND = 993.0  # fila ≥ este valor: superficie no encontrada
+# Escala deducida (no leída del archivo) de la imagen de cámara del WTW: 13.6 mm de blanco a blanco en un ojo, 26-feb-2026
+WTW_MM_PER_PX = 0.0986
+
+# ── Topografía ────────────────────────────────────────────────────────────────
+TOPO_CORNEA_INDEX = 1.369  # índice para la escala axial de la córnea
+KERATOMETRIC_INDEX_DIFF = 337.5  # K (D) = 337.5 / R (mm), índice queratométrico 1.3375
+POSTERIOR_INDEX_DIFF = -40.0  # K posterior (D) = (1.336 − 1.376) × 1000 / R (mm)
+TOPO_MERIDIANS = 16
+TOPO_FIT_HALF_MM = 1.5  # círculo ajustado en la zona central de 3 mm
+TOPO_CCT_HALF_COLS = 5
+
+
+def _payload(data: bytes, chunks: dict[str, dict], name: str) -> bytes | None:
+    c = chunks.get(name)
+    if not c:
+        return None
+    raw = data[c["offset"] : c["offset"] + c["real_size"]]
+    return _decompress_block(raw) or raw
+
+
+def parse_custom_params(data: bytes, chunks: dict[str, dict]) -> dict[str, str]:
+    """``CUSTOMPARAMS``: uint32 cantidad y luego pares (uint32 largo, clave ASCII, uint32 largo, valor ASCII)."""
+    d = _payload(data, chunks, "CUSTOMPARAMS")
+    out: dict[str, str] = {}
+    if not d or len(d) < 4:
+        return out
+    (n,) = struct.unpack_from("<I", d, 0)
+    off = 4
+    try:
+        for _ in range(n):
+            (lk,) = struct.unpack_from("<I", d, off)
+            key = d[off + 4 : off + 4 + lk].decode("ascii")
+            off += 4 + lk
+            (lv,) = struct.unpack_from("<I", d, off)
+            val = d[off + 4 : off + 4 + lv].decode("ascii")
+            off += 4 + lv
+            out[key] = val
+    except (struct.error, UnicodeDecodeError):
+        pass
+    return out
+
+
+def read_bparam(data: bytes, chunks: dict[str, dict], param_id: int) -> float | None:
+    """``BPARAMS``: registros de 8 bytes (uint16 id, uint16 tipo, valor de 4 bytes). Tipo 0x2400 = float32."""
+    d = _payload(data, chunks, "BPARAMS")
+    if not d:
+        return None
+    for off in range(0, len(d) - 7, 8):
+        pid, typ = struct.unpack_from("<HH", d, off)
+        if pid == param_id and typ == 0x2400:
+            return float(struct.unpack_from("<f", d, off + 4)[0])
+    return None
+
+
+def read_cep(data: bytes, chunks: dict[str, dict]) -> list[float] | None:
+    d = _payload(data, chunks, "CEP")
+    if not d or len(d) < 4:
+        return None
+    (n,) = struct.unpack_from("<I", d, 0)
+    if n == 0 or len(d) < 4 + 4 * n:
+        return None
+    return [float(v) for v in struct.unpack_from(f"<{n}f", d, 4)]
+
+
+def read_take(data: bytes, chunks: dict[str, dict], i: int) -> tuple[bool, list[float]] | None:
+    d = _payload(data, chunks, f"S{i}")
+    if not d or len(d) < 1 + 9 * 5:
+        return None
+    rows = [float(struct.unpack_from("<d", d, 1 + 9 * k)[0]) for k in range(5)]
+    return bool(d[0]), rows
+
+
+def take_images(i: int) -> tuple[int, int, int, int]:
+    """Imágenes ``T`` de la toma ``i``: (córnea, cristalino anterior, cristalino posterior, retina)."""
+    g = i // 2
+    cornea = 6 * ((i + 1) // 2)
+    if i % 2 == 0:
+        lens_ant, lens_post = 6 * g + 1, 6 * g + 2
+    else:
+        lens_ant, lens_post = 6 * g + 5, 6 * g + 4
+    return cornea, lens_ant, lens_post, 6 * g + 3
+
+
+@dataclass
+class BiometryTake:
+    index: int
+    valid: bool
+    al_mm: float | None
+    acd_mm: float | None
+    lt_mm: float | None
+    cct_um: float | None
+
+
+@dataclass
+class BiometrySummary:
+    takes: list[BiometryTake] = field(default_factory=list)
+    n_valid: int = 0
+    al_mm: float | None = None
+    al_sd_mm: float | None = None
+    acd_mm: float | None = None
+    acd_sd_mm: float | None = None
+    lt_mm: float | None = None
+    lt_sd_mm: float | None = None
+    cct_um: float | None = None
+    cct_sd_um: float | None = None
+    wtw_mm: float | None = None
+    pupil_mm: float | None = None
+
+
+def _found(v: float) -> bool:
+    return math.isfinite(v) and 0 <= v < ROW_NOT_FOUND
+
+
+def compute_take(
+    i: int,
+    valid: bool,
+    rows: list[float],
+    cep: list[float],
+    px_mm: float,
+    al_index: float = AL_GROUP_INDEX,
+    acd_index: float = ACD_GROUP_INDEX,
+    lt_index: float = LT_GROUP_INDEX,
+    cct_index: float = CCT_GROUP_INDEX,
+) -> BiometryTake | None:
+    """AL, ACD, LT y CCT de una toma. ``None`` si sus imágenes no están en ``CEP``."""
+    imgs = take_images(i)
+    if max(imgs) >= len(cep):
+        return None
+    c_img, la_img, lp_img, r_img = imgs
+    ca, cp, la, lp, ret = rows
+
+    def pos(img: int, row: float) -> float:
+        return cep[img] - row * px_mm
+
+    al = (pos(c_img, ca) - pos(r_img, ret)) / al_index if _found(ca) and _found(ret) else None
+    acd = (pos(c_img, ca) - pos(la_img, la)) / acd_index if _found(ca) and _found(la) else None
+    lt = (pos(la_img, la) - pos(lp_img, lp)) / lt_index if _found(la) and _found(lp) else None
+    cct = (cp - ca) * px_mm / cct_index * 1000.0 if _found(ca) and _found(cp) else None
+    return BiometryTake(i, valid, al, acd, lt, cct)
+
+
+def _mean_sd(values: list[float | None]) -> tuple[float | None, float | None]:
+    v = [x for x in values if x is not None]
+    if not v:
+        return None, None
+    mean = float(np.mean(v))
+    sd = float(np.std(v, ddof=1)) if len(v) >= 2 else None
+    return mean, sd
+
+
+def summarize_takes(takes: list[BiometryTake]) -> BiometrySummary:
+    """Promedio y SD muestral sobre las tomas válidas."""
+    ok = [t for t in takes if t.valid]
+    s = BiometrySummary(takes=takes, n_valid=len(ok))
+    s.al_mm, s.al_sd_mm = _mean_sd([t.al_mm for t in ok])
+    s.acd_mm, s.acd_sd_mm = _mean_sd([t.acd_mm for t in ok])
+    s.lt_mm, s.lt_sd_mm = _mean_sd([t.lt_mm for t in ok])
+    s.cct_um, s.cct_sd_um = _mean_sd([t.cct_um for t in ok])
+    return s
+
+
+def read_wtw(data: bytes, chunks: dict[str, dict]) -> tuple[float | None, float | None]:
+    """WTW y pupila (mm): distancias horizontales entre los puntos 0–1 (limbo) y 2–3 (pupila)."""
+    d = _payload(data, chunks, "WTW")
+    if not d or len(d) < 32:
+        return None, None
+    p = struct.unpack_from("<8f", d, 0)
+
+    def dist(a: int, b: int) -> float | None:
+        x0, y0, x1, y1 = p[2 * a], p[2 * a + 1], p[2 * b], p[2 * b + 1]
+        if not all(math.isfinite(v) for v in (x0, y0, x1, y1)):
+            return None
+        mm = math.hypot(x1 - x0, y1 - y0) * WTW_MM_PER_PX
+        return mm if mm > 0 else None
+
+    return dist(0, 1), dist(2, 3)
+
+
+def extract_biometry(data: bytes, chunks: dict[str, dict]) -> BiometrySummary | None:
+    """Tomas de biometría del ojo del archivo. ``None`` si no hay ``CEP`` ni tomas."""
+    cep = read_cep(data, chunks)
+    if not cep:
+        return None
+    px = read_bparam(data, chunks, 9) or BIO_PX_MM_DEFAULT
+    takes: list[BiometryTake] = []
+    for i in range(10):
+        t = read_take(data, chunks, i)
+        if t is None:
+            continue
+        take = compute_take(i, t[0], t[1], cep, px)
+        if take is not None:
+            takes.append(take)
+    if not takes:
+        return None
+    s = summarize_takes(takes)
+    s.wtw_mm, s.pupil_mm = read_wtw(data, chunks)
+    return s
+
+
+# ── Topografía ────────────────────────────────────────────────────────────────
+def _circle_radius(x: np.ndarray, z: np.ndarray) -> float | None:
+    if len(x) < 10:
+        return None
+    A = np.column_stack([x, z, np.ones_like(x)])
+    (d, e, f), *_ = np.linalg.lstsq(A, -(x**2 + z**2), rcond=None)
+    r2 = d**2 / 4 + e**2 / 4 - f
+    return float(np.sqrt(r2)) if r2 > 0 else None
+
+
+@dataclass
+class TopographyResult:
+    km_d: float | None = None
+    kpost_d: float | None = None
+    cct_um: float | None = None
+    n_meridians: int = 0
+
+
+def compute_topography(top: np.ndarray, bottom: np.ndarray, axial_um: float, lateral_um: float) -> TopographyResult:
+    """Km anterior, K posterior media y CCT de los meridianos 0–15 (filas = cortes, columnas = A-scans).
+
+    Km = promedio de 337.5 / R de un círculo ajustado a |x| ≤ 1.5 mm de cada meridiano (16 meridianos equiespaciados
+    en 180°: el promedio es el término constante del ajuste sinusoidal). La escala axial es ``axial_um / 1.369``.
+    """
+    n_a = top.shape[1]
+    x = (np.arange(n_a) - (n_a - 1) / 2) * lateral_um / 1000.0
+    scale = axial_um / 1000.0 / TOPO_CORNEA_INDEX
+    central = np.abs(x) <= TOPO_FIT_HALF_MM
+    c = n_a // 2
+    ka, kp, cct = [], [], []
+    for k in range(min(TOPO_MERIDIANS, top.shape[0])):
+        v = (top[k] > 0) & central
+        r = _circle_radius(x[v], top[k][v] * scale)
+        if r:
+            ka.append(KERATOMETRIC_INDEX_DIFF / r)
+        vb = (bottom[k] > 0) & central
+        rb = _circle_radius(x[vb], bottom[k][vb] * scale)
+        if rb:
+            kp.append(POSTERIOR_INDEX_DIFF / rb)
+        seg_t = top[k, c - TOPO_CCT_HALF_COLS : c + TOPO_CCT_HALF_COLS]
+        seg_b = bottom[k, c - TOPO_CCT_HALF_COLS : c + TOPO_CCT_HALF_COLS]
+        if (seg_t > 0).all() and (seg_b > 0).all():
+            cct.append(float((seg_b - seg_t).mean()) * axial_um / TOPO_CORNEA_INDEX)
+    res = TopographyResult(n_meridians=len(ka))
+    if len(ka) == TOPO_MERIDIANS:
+        res.km_d = float(np.mean(ka))
+    if len(kp) == TOPO_MERIDIANS:
+        res.kpost_d = float(np.mean(kp))
+    if cct:
+        res.cct_um = float(np.median(cct))
+    return res
+
+
+def topography_tqf(data: bytes, chunks: dict[str, dict]) -> int | None:
+    """``TopoTQF`` de ``CUSTOMPARAMS``: 1 = Ok, 2 = «!» en el equipo."""
+    v = parse_custom_params(data, chunks).get("TopoTQF")
+    try:
+        return int(v) if v is not None else None
+    except ValueError:
+        return None

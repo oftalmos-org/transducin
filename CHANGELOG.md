@@ -7,6 +7,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added (biometría y topografía del Revo, dic-2026)
+- Biometría Revo: de las 10 tomas (`S0`…`S9`) y la profundidad de ventana de cada imagen (`CEP`) salen por toma AL, ACD, LT y CCT; se guardan ACD y LT (promedio de tomas válidas), las SD de AL/ACD/LT/CCT y el número de tomas válidas. AL y CCT siguen saliendo de MYOPI. Índices de grupo calibrados con 20 tomas de un ojo fáquico (26-feb-2026): AL ≤ 12 µm, ACD ≤ 7 µm, LT ≤ 4 µm por toma frente al equipo. Falta confirmarlos con más ojos, sobre todo pseudofáquicos
+- Biometría Revo: WTW y pupila del chunk `WTW` (escala de cámara deducida, 0.0986 mm/px)
+- Topografía Revo (anterior con `TOPOCOREL`): Km anterior (círculo de 3 mm, escala axial / 1.369), K posterior media y paquimetría central, en un grupo `Transducin-topography-`. `TopoTQF` ≠ 1 marca la calidad como subóptima. Contra el equipo (26-feb-2026): Km OD 43.08 / OS 42.87 (equipo 42.7 / 42.9), K posterior −6.09 / −6.01 (−6.1), CCT 545 / 559 (546 / 559). Kf/Ks/eje/excentricidad no se mandan
+- SR: códigos SNOMED-CT `363948008` (ACD), `370959001` (LT), `251713001` (WTW) y privados `PUPILD`, `ALSD`, `ACDSD`, `LTSD`, `CCTSD`, `BIONSCANS`, `TOPOKM`, `TOPOKPOST`
+
+### Fixed (biometría)
+- K1/K2 (`699664006` / `699662005`, conceptos de **potencia**) se mandaban en mm; ahora van en dioptrías (`[diop]`, 337.5 / radio). Desde MYOPI se acepta radio o potencia; vacías no se mandan
 ### Fixed (rótulos para Gass, dic-2026)
 - Revo: los volúmenes de pocas posiciones (< 100 cortes) con resolución axial de segmento anterior (≥ 3.3 µm/px) se clasifican como `anterior`. Antes la topografía de 28 cortes quedaba como `macular` por el «OCT» del nombre del archivo y el SR medía «grosor foveal» sobre la córnea. Confirmado en la PC del Revo (2026-12-13): las 3 topografías del 10-dic son 28×1024 a 3.724 µm/px; los cubos de retina, 2.444 o 2.8 µm/px; ~60 volúmenes 18×1024 a 3.724 µm/px (tokens OCT/HD_LINE) que salían «hd_line» pasan a «anterior», y el titular confirmó viendo 3 de ellos que son córnea. Además, se leen los nombres con sello de hora de copia al final
 - `ProtocolName` nunca queda vacío (`unknown` si no hay tipo) y `TOPO`/`ANTERIOR` se escriben como `anterior` (antes `anterior_segment`, que Gass no reconocía)

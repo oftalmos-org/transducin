@@ -33,7 +33,7 @@ grupo lleva una evaluación cualitativa `SQIEVAL` (99OFTALMOS) = DCM `111069` «
 visor debe mostrarlas con aviso y **no usarlas en la progresión**. El SQI medio va como DCM `111029` (escala 0–1).
 
 Cada grupo de mediciones lleva un `TrackingIdentifier` que empieza por `Transducin-macular-`,
-`Transducin-peripapillary-` o `Transducin-biometry-`, y un sitio anatómico (`FindingSite`).
+`Transducin-peripapillary-`, `Transducin-biometry-` o `Transducin-topography-`, y un sitio anatómico (`FindingSite`).
 
 ### Mácula (sitio: Retina / Fovea centralis)
 
@@ -58,6 +58,35 @@ Cada grupo de mediciones lleva un `TrackingIdentifier` que empieza por `Transduc
 Los códigos `131264`–`131268` **solo** aparecen en el grupo de disco. La capa de fibras de un cubo macular
 nunca usa esos códigos.
 
+### Biometría (sitio: Eye; grupo `Transducin-biometry-`)
+
+| Código | Esquema | Unidad | Qué es |
+|---|---|---|---|
+| `251692002` | SCT | mm | longitud axial (promedio del equipo, MYOPI) |
+| `422162007` | SCT | mm | CCT (promedio del equipo, MYOPI) |
+| `363948008` | SCT | mm | profundidad de cámara anterior: córnea anterior → cristalino anterior (como el Revo) |
+| `370959001` | SCT | mm | espesor del cristalino (solo tomas donde el equipo encontró el cristalino posterior) |
+| `251713001` | SCT | mm | blanco a blanco (diámetro corneal horizontal) |
+| `PUPILD` | 99OFTALMOS | mm | diámetro pupilar |
+| `ALSD`, `ACDSD`, `LTSD` | 99OFTALMOS | mm | SD muestral de AL, ACD y LT sobre las tomas válidas |
+| `CCTSD` | 99OFTALMOS | um | SD muestral del CCT |
+| `BIONSCANS` | 99OFTALMOS | 1 | tomas válidas usadas |
+| `699664006` / `699662005` | SCT | [diop] | K1 / K2 como **potencia** (337.5 / radio). Solo si MYOPI las trae; antes iban en mm |
+
+ACD y LT salen de las 10 tomas (`S0`…`S9`) y de la profundidad de cada ventana (`CEP`), con índices de grupo
+calibrados con 20 tomas de un ojo fáquico (26-feb-2026): diferencias con el equipo ≤ 7 µm (ACD) y ≤ 4 µm (LT). El
+WTW y la pupila usan una escala de cámara **deducida** (0.0986 mm/px), no leída del archivo.
+
+### Topografía corneal (sitio: Eye; grupo `Transducin-topography-`)
+
+| Código | Esquema | Unidad | Qué es |
+|---|---|---|---|
+| `TOPOKM` | 99OFTALMOS | [diop] | Km anterior (SimK 337.5 / R, zona de 3 mm, promedio de 16 meridianos) |
+| `TOPOKPOST` | 99OFTALMOS | [diop] | K posterior media |
+| `422162007` | SCT | mm | paquimetría central |
+
+Si el equipo marcó la toma con «!» (`TopoTQF` ≠ 1) el grupo lleva `111069` (calidad subóptima). Kf, Ks, eje y
+excentricidad **no se mandan**: todavía no se reproducen los del equipo (astigmatismo subestimado).
 ### C/D del Spectralis
 
 El estudio de disco del Spectralis es un **círculo** de RNFL alrededor del nervio (`rnfl_circle`). El círculo

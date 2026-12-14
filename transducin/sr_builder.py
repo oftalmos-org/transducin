@@ -72,6 +72,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 from datetime import datetime
 from pathlib import Path
@@ -167,6 +168,19 @@ _GCLIPL_MIN_CODE = hd_sr.CodedConcept("MGCIPLMIN", PRIVATE_SCHEME, "mGCIPL minim
 # ── Biometría (SNOMED-CT) ─────────────────────────────────────────────────────
 _AL_CODE = hd_sr.CodedConcept("251692002", "SCT", "Ocular axial length")
 _CCT_CODE = hd_sr.CodedConcept("422162007", "SCT", "Central corneal thickness")
+_ACD_CODE = hd_sr.CodedConcept("363948008", "SCT", "Depth of anterior chamber")
+_LT_CODE = hd_sr.CodedConcept("370959001", "SCT", "Lens thickness")
+_WTW_CODE = hd_sr.CodedConcept("251713001", "SCT", "Horizontal corneal diameter")
+# Sin concepto SNOMED-CT/DCM seguro: códigos privados 99OFTALMOS
+_PUPIL_CODE = hd_sr.CodedConcept("PUPILD", PRIVATE_SCHEME, "Pupil diameter")
+_AL_SD_CODE = hd_sr.CodedConcept("ALSD", PRIVATE_SCHEME, "Axial length standard deviation")
+_ACD_SD_CODE = hd_sr.CodedConcept("ACDSD", PRIVATE_SCHEME, "Anterior chamber depth standard deviation")
+_LT_SD_CODE = hd_sr.CodedConcept("LTSD", PRIVATE_SCHEME, "Lens thickness standard deviation")
+_CCT_SD_CODE = hd_sr.CodedConcept("CCTSD", PRIVATE_SCHEME, "Central corneal thickness standard deviation")
+_BIO_N_CODE = hd_sr.CodedConcept("BIONSCANS", PRIVATE_SCHEME, "Number of valid biometry scans")
+# Topografía corneal (Revo)
+_TOPO_KM_CODE = hd_sr.CodedConcept("TOPOKM", PRIVATE_SCHEME, "Anterior corneal mean keratometry (SimK 3 mm)")
+_TOPO_KPOST_CODE = hd_sr.CodedConcept("TOPOKPOST", PRIVATE_SCHEME, "Posterior corneal mean keratometry")
 _K1_CODE = hd_sr.CodedConcept("699664006", "SCT", "Keratometry flat power")
 _K2_CODE = hd_sr.CodedConcept("699662005", "SCT", "Keratometry steep power")
 
@@ -189,6 +203,7 @@ _OCT_PROC = hd_sr.CodedConcept("700070005", "SCT", "Optical coherence tomography
 # Unidades UCUM
 _UM = hd_sr.CodedConcept("um", "UCUM", "micrometer")
 _MM = hd_sr.CodedConcept("mm", "UCUM", "millimeter")
+_DIOPTER = hd_sr.CodedConcept("[diop]", "UCUM", "diopter")
 _MM2 = hd_sr.CodedConcept("mm2", "UCUM", "square millimeter")
 _MM3 = hd_sr.CodedConcept("mm3", "UCUM", "cubic millimeter")
 _RATIO = hd_sr.CodedConcept("1", "UCUM", "no units")
@@ -530,58 +545,74 @@ def _build_peripapillary_group(
 def _build_biometry_group(
     data: OCTClinicalData,
 ) -> hd_sr.MeasurementsAndQualitativeEvaluations | None:
-    """Grupo TID 1501 para biometría: AL, CCT, K1, K2."""
+    """Grupo TID 1501 para biometría: AL, CCT, K1/K2 (potencia en D), ACD, LT, WTW, pupila, SD y tomas válidas."""
     lat = data.laterality or "R"
+    site = [_finding_site(_SITE_EYE, lat)]
     measurements: list[hd_sr.Measurement] = []
 
-    if data.axial_length_mm is not None:
-        measurements.append(
-            _measurement(
-                _AL_CODE,
-                data.axial_length_mm,
-                _MM,
-                "Axial length",
-                finding_sites=[_finding_site(_SITE_EYE, lat)],
-            )
-        )
-    if data.cct_um is not None:
-        measurements.append(
-            _measurement(
-                _CCT_CODE,
-                data.cct_um / 1000.0,
-                _MM,
-                "CCT",
-                finding_sites=[_finding_site(_SITE_EYE, lat)],
-            )
-        )
-    if data.k1_mm is not None:
-        measurements.append(
-            _measurement(
-                _K1_CODE,
-                data.k1_mm,
-                _MM,
-                "K1 flat radius",
-                finding_sites=[_finding_site(_SITE_EYE, lat)],
-            )
-        )
-    if data.k2_mm is not None:
-        measurements.append(
-            _measurement(
-                _K2_CODE,
-                data.k2_mm,
-                _MM,
-                "K2 steep radius",
-                finding_sites=[_finding_site(_SITE_EYE, lat)],
-            )
-        )
+    def add(code: hd_sr.CodedConcept, value: float | None, unit: hd_sr.CodedConcept, label: str) -> None:
+        if value is not None and math.isfinite(value):
+            measurements.append(_measurement(code, round(float(value), 4), unit, label, finding_sites=site))
+
+    add(_AL_CODE, data.axial_length_mm, _MM, "Axial length")
+    add(_CCT_CODE, None if data.cct_um is None else data.cct_um / 1000.0, _MM, "CCT")
+    # 699664006 / 699662005 son potencias: el radio (mm) se manda en dioptrías, D = 337.5 / R
+    add(_K1_CODE, _radius_to_diopters(data.k1_mm), _DIOPTER, "K1 flat power")
+    add(_K2_CODE, _radius_to_diopters(data.k2_mm), _DIOPTER, "K2 steep power")
+    add(_ACD_CODE, data.acd_mm, _MM, "ACD")
+    add(_LT_CODE, data.lens_thickness_mm, _MM, "Lens thickness")
+    add(_WTW_CODE, data.wtw_mm, _MM, "WTW")
+    add(_PUPIL_CODE, data.pupil_mm, _MM, "Pupil diameter")
+    add(_AL_SD_CODE, data.axial_length_sd_mm, _MM, "Axial length SD")
+    add(_ACD_SD_CODE, data.acd_sd_mm, _MM, "ACD SD")
+    add(_LT_SD_CODE, data.lens_thickness_sd_mm, _MM, "Lens thickness SD")
+    add(_CCT_SD_CODE, data.cct_sd_um, _UM, "CCT SD")
+    if measurements:
+        add(_BIO_N_CODE, None if data.biometry_n_valid is None else float(data.biometry_n_valid), _RATIO, "Valid scans")
 
     if not measurements:
         return None
 
     return hd_sr.MeasurementsAndQualitativeEvaluations(
         tracking_identifier=_make_tracking(f"Transducin-biometry-{lat}-{data.study_date}"),
-        finding_sites=[_finding_site(_SITE_EYE, lat)],
+        finding_sites=site,
         measurements=measurements,
+    )
+
+
+def _radius_to_diopters(radius_mm: float | None) -> float | None:
+    if radius_mm is None or not radius_mm > 0:
+        return None
+    return 337.5 / radius_mm
+
+
+def _build_topography_group(
+    data: OCTClinicalData,
+) -> hd_sr.MeasurementsAndQualitativeEvaluations | None:
+    """Grupo TID 1501 de topografía corneal (Revo): Km anterior, K posterior y CCT; 111069 si TopoTQF ≠ 1."""
+    lat = data.laterality or "R"
+    site = [_finding_site(_SITE_EYE, lat)]
+    measurements: list[hd_sr.Measurement] = []
+
+    def add(code: hd_sr.CodedConcept, value: float | None, unit: hd_sr.CodedConcept, label: str) -> None:
+        if value is not None and math.isfinite(value):
+            measurements.append(_measurement(code, round(float(value), 4), unit, label, finding_sites=site))
+
+    add(_TOPO_KM_CODE, data.topo_km_d, _DIOPTER, "Km anterior")
+    add(_TOPO_KPOST_CODE, data.topo_kpost_d, _DIOPTER, "K posterior")
+    add(_CCT_CODE, None if data.topo_cct_um is None else data.topo_cct_um / 1000.0, _MM, "CCT topography")
+    if not measurements:
+        return None
+
+    qualitative = None
+    if data.topo_tqf is not None and data.topo_tqf != 1:
+        qualitative = [hd_sr.QualitativeEvaluation(name=_SQI_QUALITY_NAME, value=_SQI_QUALITY_CODE)]
+
+    return hd_sr.MeasurementsAndQualitativeEvaluations(
+        tracking_identifier=_make_tracking(f"Transducin-topography-{lat}-{data.study_date}"),
+        finding_sites=site,
+        measurements=measurements,
+        qualitative_evaluations=qualitative,
     )
 
 
@@ -678,6 +709,10 @@ def build_sr(
     biometry_group = _build_biometry_group(data)
     if biometry_group is not None:
         groups.append(biometry_group)
+
+    topography_group = _build_topography_group(data)
+    if topography_group is not None:
+        groups.append(topography_group)
 
     if not groups:
         # SR vacío válido (p.ej. fundus/angio sin métricas)
