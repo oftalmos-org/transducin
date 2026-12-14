@@ -96,6 +96,27 @@ class RNFLSectors:
 
 
 @dataclass
+class GanglionGrid:
+    """Análisis ganglionar del Revo (vista «Ganglionar»): anillo elíptico alrededor de la fóvea.
+
+    Radios 0.5 × 0.6 mm (interno) a 2.0 × 2.4 mm (externo), vertical × horizontal, con 6 sectores de 60°:
+    S, SN, IN, I, IT, ST. ``minimum`` es el percentil 1 del anillo (reproduce el «Mínimo» del equipo).
+    """
+
+    average: float | None = None
+    minimum: float | None = None
+    S: float | None = None
+    SN: float | None = None
+    IN: float | None = None
+    I: float | None = None  # nombre del sector, como en el reporte
+    IT: float | None = None
+    ST: float | None = None
+
+    def has_data(self) -> bool:
+        return self.average is not None
+
+
+@dataclass
 class OCTClinicalData:
     """Datos clínicos estructurados extraídos de un archivo OCT.
 
@@ -133,6 +154,10 @@ class OCTClinicalData:
     # mGCIPL — GCL+IPL, marcador ganglionar para glaucoma
     gcl_ipl: RNFLSectors | None = None
     gcl_avg_um: float | None = None  # mGCIPL global_avg (escalar conveniente)
+    # Revo, vista «Ganglionar» (anillo elíptico, 6 sectores): NFL, GCL+IPL y GCC (NFL+GCL+IPL)
+    mrnfl_grid: GanglionGrid | None = None
+    gcipl_grid: GanglionGrid | None = None
+    gcc_grid: GanglionGrid | None = None
     cup_disc_ratio: float | None = None
     vcdr: float | None = None  # Vertical Cup/Disc Ratio (Cirrus ONH XML)
     disc_area_mm2: float | None = None  # Área del disco óptico (mm²)
@@ -207,6 +232,7 @@ class OCTClinicalData:
                 self.etdrs_grid is not None and self.etdrs_grid.has_data(),
                 self.rnfl is not None and self.rnfl.has_data(),
                 self.gcl_ipl is not None and self.gcl_ipl.has_data(),
+                any(g is not None and g.has_data() for g in (self.mrnfl_grid, self.gcipl_grid, self.gcc_grid)),
                 self.cup_disc_ratio is not None,
                 self.vcdr is not None,
                 self.disc_area_mm2 is not None,

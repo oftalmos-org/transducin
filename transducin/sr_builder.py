@@ -164,6 +164,35 @@ _GCLIPL_TEMPORAL_CODE = hd_sr.CodedConcept("MGCIPLTEMP", PRIVATE_SCHEME, "mGCIPL
 # magnitudes distintas: con vendor zeiss_cirrus ese valor sale como MGCIPLMIN, no MGCIPLAVG.
 _GCLIPL_MIN_CODE = hd_sr.CodedConcept("MGCIPLMIN", PRIVATE_SCHEME, "mGCIPL minimum thickness (fovea)")
 
+# ── Vista «Ganglionar» del Revo (privado 99OFTALMOS): anillo elíptico 0.5×0.6–2.0×2.4 mm ─────────
+# Promedio (…AVG), mínimo (…MIN, percentil 1 del anillo) y 6 sectores de 60°: S, SN, IN, I, IT, ST.
+# Capas: mRNFL = NFL (ILM a NFL/GCL), mGCIPL = GCL+IPL (NFL/GCL a IPL/INL), GCC = NFL+GCL+IPL.
+_GANGLION_PREFIX = {
+    "mrnfl_grid": ("MRNFL", "Macular RNFL"),
+    "gcipl_grid": ("MGCIPL", "mGCIPL"),
+    "gcc_grid": ("MGCC", "Macular GCC"),
+}
+_GANGLION_SECTOR_NAMES = {
+    "S": "superior",
+    "SN": "superonasal",
+    "IN": "inferonasal",
+    "I": "inferior",
+    "IT": "inferotemporal",
+    "ST": "superotemporal",
+}
+
+
+def _ganglion_codes(attr: str) -> list[tuple[str, hd_sr.CodedConcept]]:
+    prefix, meaning = _GANGLION_PREFIX[attr]
+    codes = [
+        ("average", hd_sr.CodedConcept(f"{prefix}AVG", PRIVATE_SCHEME, f"{meaning} average thickness")),
+        ("minimum", hd_sr.CodedConcept(f"{prefix}MIN", PRIVATE_SCHEME, f"{meaning} minimum thickness")),
+    ]
+    for key, name in _GANGLION_SECTOR_NAMES.items():
+        codes.append((key, hd_sr.CodedConcept(f"{prefix}G{key}", PRIVATE_SCHEME, f"{meaning} {name} sector thickness")))
+    return codes
+
+
 # ── Biometría (SNOMED-CT) ─────────────────────────────────────────────────────
 _AL_CODE = hd_sr.CodedConcept("251692002", "SCT", "Ocular axial length")
 _CCT_CODE = hd_sr.CodedConcept("422162007", "SCT", "Central corneal thickness")
@@ -380,6 +409,24 @@ def _build_macular_group(
                         _UM,
                         f"mGCIPL-{label}",
                         finding_sites=[_finding_site(_SITE_RETINA, lat, mod)],
+                    )
+                )
+
+    # Revo, vista «Ganglionar»
+    for attr in _GANGLION_PREFIX:
+        grid = getattr(data, attr, None)
+        if grid is None or not grid.has_data():
+            continue
+        for key, code in _ganglion_codes(attr):
+            val = getattr(grid, key, None)
+            if val is not None:
+                measurements.append(
+                    _measurement(
+                        code,
+                        round(val, 1),
+                        _UM,
+                        f"{_GANGLION_PREFIX[attr][0]}-{key}",
+                        finding_sites=[_finding_site(_SITE_RETINA, lat)],
                     )
                 )
 
