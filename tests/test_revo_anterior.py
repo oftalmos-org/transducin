@@ -284,3 +284,19 @@ def test_no_lens_in_most_takes_gives_no_acd_lt():
     s = ra.summarize_takes(takes)
     assert s.acd_mm is None and s.lt_mm is None
     assert s.al_mm is not None and s.al_sd_mm is not None
+
+
+def test_biometry_qi_estimate_and_low_quality_flag():
+    cep, rows = _synthetic_eye()
+    base = {"CEP": struct.pack("<I", 31) + struct.pack("<31f", *cep)}
+    for i in range(10):
+        base[f"S{i}"] = _take(True, rows[i])
+    for r, c, qi in ((0.857, 0.836, 10), (0.348, 0.674, 4), (0.30, 0.45, 2)):
+        payloads = dict(base)
+        payloads["TOMOSQIR"] = struct.pack("<I", 20) + struct.pack("<20f", *([r] * 20))
+        payloads["TOMOSQIC"] = struct.pack("<I", 20) + struct.pack("<20f", *([c] * 20))
+        s = ra.extract_biometry(*_opt(payloads))
+        assert s.qi == qi
+        cd = _bio_cd()
+        _apply_biometry_takes(cd, s)
+        assert cd.low_quality is (qi < 4)
