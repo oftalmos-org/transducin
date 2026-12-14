@@ -14,7 +14,7 @@ Biometría (archivos BMETR; cada `.opt` trae las tomas del ojo del archivo):
 Las 31 imágenes ``T`` van en 5 grupos de 6 más una: córnea en T0, T6, …, T30, cristalino anterior y posterior en
 T6g+1/T6g+2 (tomas pares) o T6g+5/T6g+4 (tomas impares) y retina en T6g+3. Cada grupo sirve a 2 tomas.
 
-Los índices de grupo de abajo están **calibrados con 20 tomas de un ojo fáquico, 26-feb-2026** (los dos ojos de un
+Los índices de grupo de abajo están **calibrados con 20 tomas de los dos ojos fáquicos de un paciente, 26-feb-2026** (los dos ojos de un
 mismo paciente, contra el reporte del equipo): AL ≤ 12 µm, ACD ≤ 7 µm, LT ≤ 4 µm, CCT ≤ 1 µm. Falta confirmarlos con
 más pacientes, sobre todo pseudofáquicos.
 
@@ -35,7 +35,7 @@ from transducin.revo_opt_reader import _decompress_block
 
 # ── Biometría ─────────────────────────────────────────────────────────────────
 BIO_PX_MM_DEFAULT = 0.00372  # tamaño de píxel axial si falta BPARAMS id 9
-# Índices de grupo (mm ópticos → mm físicos), calibrados con 20 tomas de un ojo fáquico, 26-feb-2026
+# Índices de grupo (mm ópticos → mm físicos), calibrados con 20 tomas de los dos ojos fáquicos de un paciente, 26-feb-2026
 AL_GROUP_INDEX = 1.3644
 ACD_GROUP_INDEX = 1.3808
 LT_GROUP_INDEX = 1.4358

@@ -74,7 +74,7 @@ nunca usa esos códigos.
 | `699664006` / `699662005` | SCT | [diop] | K1 / K2 como **potencia** (337.5 / radio). Solo si MYOPI las trae; antes iban en mm |
 
 ACD y LT salen de las 10 tomas (`S0`…`S9`) y de la profundidad de cada ventana (`CEP`), con índices de grupo
-calibrados con 20 tomas de un ojo fáquico (26-feb-2026): diferencias con el equipo ≤ 7 µm (ACD) y ≤ 4 µm (LT). El
+calibrados con 20 tomas de los dos ojos fáquicos de un paciente (26-feb-2026): diferencias con el equipo ≤ 7 µm (ACD) y ≤ 4 µm (LT). El
 WTW y la pupila usan una escala de cámara **deducida** (0.0986 mm/px), no leída del archivo.
 
 ### Topografía corneal (sitio: Eye; grupo `Transducin-topography-`)
