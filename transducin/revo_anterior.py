@@ -20,9 +20,10 @@ Las 31 imágenes ``T`` van en 5 grupos de 6 más una: córnea en T0, T6, …, T3
 T6g+1/T6g+2 (tomas pares) o T6g+5/T6g+4 (tomas impares) y retina en T6g+3. Cada grupo sirve a 2 tomas.
 
 AL, ACD, LT y CCT no usan un índice fijo sino una recta sobre el camino óptico (como los biómetros ópticos, para que
-la AL sea comparable con la de ultrasonido). Calibrado con las tomas de 5 ojos fáquicos de 3 pacientes (26-feb,
-15-may y 26-oct-2026; AL 23.3–27.2 mm, LT 3.6–4.6 mm) contra la tabla por toma del equipo: AL ≤ 10 µm, ACD ≤ 8 µm,
-LT ≤ 5 µm, CCT ≤ 1 µm. Con índices fijos la AL salía hasta 0.11 mm desviada y el LT de un cristalino de 4.5 mm 30 µm.
+la AL sea comparable con la de ultrasonido); la ACD lleva además un término pequeño en el camino óptico total.
+Calibrado con las tomas de 8 ojos fáquicos de 6 pacientes (2026; AL 21.4–29.2 mm, ACD 2.9–4.2 mm, LT 3.4–4.6 mm)
+contra la tabla por toma del equipo: AL ≤ 14 µm, ACD ≤ 11 µm, LT ≤ 5 µm, CCT ≤ 1 µm. Con índices fijos la AL se
+desviaba hasta 0.23 mm (ojo de 29 mm).
 
 **Pseudofáquicos.** El tipo de ojo (fáquico, LIO acrílica…) lo elige el operador en el equipo y **no queda en el
 ``.opt``**. En un ojo con LIO el equipo corrige la AL (+0.094 mm en el único caso visto, LIO acrílica) y la recta
@@ -47,18 +48,22 @@ from transducin.revo_opt_reader import _decompress_block
 # ── Biometría ─────────────────────────────────────────────────────────────────
 BIO_PX_MM_DEFAULT = 0.00372  # tamaño de píxel axial si falta BPARAMS id 9
 # Calibrado con 39 tomas válidas de 4 ojos fáquicos de 2 pacientes (26-feb y 26-oct-2026) contra el equipo
-AL_OPL_SLOPE = 0.77669  # AL (mm) = AL_OPL_SLOPE × camino óptico córnea→retina (mm) + AL_OPL_OFFSET_MM
-AL_OPL_OFFSET_MM = -1.49891
-ACD_OPL_SLOPE = 0.73182  # ACD (mm) = pendiente × camino óptico córnea anterior→cristalino anterior + offset
-ACD_OPL_OFFSET_MM = -0.04077
-LT_OPL_SLOPE = 0.72300  # LT (mm) = pendiente × camino óptico del cristalino + offset
-LT_OPL_OFFSET_MM = -0.14467
+AL_OPL_SLOPE = 0.775232  # AL (mm) = AL_OPL_SLOPE × camino óptico córnea→retina (mm) + AL_OPL_OFFSET_MM
+AL_OPL_OFFSET_MM = -1.447255
+ACD_OPL_SLOPE = (
+    0.729226  # ACD (mm) = pendiente × camino óptico córnea→cristalino + ACD_AL_OPL_COEF × camino total + offset
+)
+ACD_AL_OPL_COEF = 0.002857
+ACD_OPL_OFFSET_MM = -0.127255
+ACD_AL_OPL_DEFAULT_MM = 31.0
+LT_OPL_SLOPE = 0.72292  # LT (mm) = pendiente × camino óptico del cristalino + offset
+LT_OPL_OFFSET_MM = -0.14416
 CCT_OPL_SLOPE = 0.7449  # CCT (mm) = CCT_OPL_SLOPE × camino óptico de la córnea (mm) + CCT_OPL_OFFSET_MM
 CCT_OPL_OFFSET_MM = 0.0096
-# QI del equipo ≈ 17.40 × media(TOMOSQIR, TOMOSQIC) − 4.92: reproduce los QI 10, 9, 8, 8, 4, 4 de 6 ojos de 3
-# pacientes (dejando uno fuera, error ≤ 0.3). Sin ojos con QI < 4 todavía: el corte de 4 es el del manual del Revo.
-BIO_QI_SLOPE = 17.40
-BIO_QI_OFFSET = -4.92
+# QI del equipo ≈ 17.782 × media(TOMOSQIR, TOMOSQIC) − 5.299: ajustado con 12 ojos de 6 pacientes con QI 2 a 10;
+# acierta 11 (el otro, por 1) y separa bien los QI ≤ 3 de los ≥ 4 (corte del manual del Revo).
+BIO_QI_SLOPE = 17.782
+BIO_QI_OFFSET = -5.299
 BIO_QI_MIN = 4
 ROW_NOT_FOUND = 993.0  # fila ≥ este valor: superficie no encontrada
 # Escala deducida (no leída del archivo) de la imagen de cámara: pupila 6.41 mm vs 6.4 del equipo (26-oct-2026)
@@ -195,7 +200,11 @@ def compute_take(
         return cep[img] - row * px_mm
 
     al = AL_OPL_SLOPE * (pos(c_img, ca) - pos(r_img, ret)) + AL_OPL_OFFSET_MM if _found(ca) and _found(ret) else None
-    acd = ACD_OPL_SLOPE * (pos(c_img, ca) - pos(la_img, la)) + ACD_OPL_OFFSET_MM if _found(ca) and _found(la) else None
+    acd = None
+    if _found(ca) and _found(la):
+        acd = ACD_OPL_SLOPE * (pos(c_img, ca) - pos(la_img, la)) + ACD_OPL_OFFSET_MM
+        # sin retina en la toma se usa un camino total típico (31 mm ≈ AL 22.6 mm): error ≤ 0.01 mm
+        acd += ACD_AL_OPL_COEF * ((pos(c_img, ca) - pos(r_img, ret)) if _found(ret) else ACD_AL_OPL_DEFAULT_MM)
     lt = LT_OPL_SLOPE * (pos(la_img, la) - pos(lp_img, lp)) + LT_OPL_OFFSET_MM if _found(la) and _found(lp) else None
     cct = (CCT_OPL_SLOPE * (cp - ca) * px_mm + CCT_OPL_OFFSET_MM) * 1000.0 if _found(ca) and _found(cp) else None
     return BiometryTake(i, valid, al, acd, lt, cct)
