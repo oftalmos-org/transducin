@@ -45,7 +45,8 @@ def _synthetic_eye():
         cct_opt = (CCT_MM - ra.CCT_OPL_OFFSET_MM) / ra.CCT_OPL_SLOPE
         ca_row, cp_row, la_row, lp_row, r_row = 100.0, 100.0 + cct_opt / PX, 200.0, 300.0, 400.0
         cep[c] = CORNEA_OPT + ca_row * PX
-        acd_opt = (ACD - ra.ACD_OPL_OFFSET_MM) / ra.ACD_OPL_SLOPE
+        al_opt = (AL - ra.AL_OPL_OFFSET_MM) / ra.AL_OPL_SLOPE
+        acd_opt = (ACD - ra.ACD_OPL_OFFSET_MM - ra.ACD_AL_OPL_COEF * al_opt) / ra.ACD_OPL_SLOPE
         lt_opt = (LT - ra.LT_OPL_OFFSET_MM) / ra.LT_OPL_SLOPE
         cep[la] = CORNEA_OPT - acd_opt + la_row * PX
         cep[lp] = CORNEA_OPT - acd_opt - lt_opt + lp_row * PX
@@ -291,7 +292,7 @@ def test_biometry_qi_estimate_and_low_quality_flag():
     base = {"CEP": struct.pack("<I", 31) + struct.pack("<31f", *cep)}
     for i in range(10):
         base[f"S{i}"] = _take(True, rows[i])
-    for r, c, qi in ((0.857, 0.836, 10), (0.348, 0.674, 4), (0.30, 0.45, 2)):
+    for r, c, qi in ((0.857, 0.836, 10), (0.348, 0.674, 4), (0.338, 0.539, 2), (0.632, 0.333, 3)):
         payloads = dict(base)
         payloads["TOMOSQIR"] = struct.pack("<I", 20) + struct.pack("<20f", *([r] * 20))
         payloads["TOMOSQIC"] = struct.pack("<I", 20) + struct.pack("<20f", *([c] * 20))

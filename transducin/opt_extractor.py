@@ -185,9 +185,12 @@ def _apply_biometry_takes(cd: OCTClinicalData, bio) -> None:
         cd.cct_um = bio.cct_um
     cd.pupil_mm = bio.pupil_mm  # el WTW del .opt es el valor por defecto del equipo: no se manda
     if bio.qi is not None:
-        cd.add_note(f"CONFIRMED: QI estimado de la biometría {bio.qi} (de TOMOSQIR/TOMOSQIC; ajustado con 6 ojos)")
+        cd.add_note(f"CONFIRMED: QI estimado de la biometría {bio.qi} (de TOMOSQIR/TOMOSQIC; ajustado con 12 ojos)")
         if bio.qi < 4:
             cd.low_quality = True
+    if bio.n_valid == 0:
+        cd.low_quality = True
+        cd.add_note("CONFIRMED: biometría sin tomas válidas — el equipo no da AL, ACD, LT ni CCT promedio")
     if not bio.lens_found:
         cd.add_note(
             "CONFIRMED: sin cristalino en la mayoría de las tomas (LIO o afaquia) — no se mandan ACD ni LT, ni la AL "
@@ -201,7 +204,7 @@ def _apply_biometry_takes(cd: OCTClinicalData, bio) -> None:
         f"CONFIRMED: biometría por toma ({bio.n_valid} válidas de {len(bio.takes)}) — ACD {f(bio.acd_mm)}±{f(bio.acd_sd_mm)} mm, "
         f"LT {f(bio.lt_mm)}±{f(bio.lt_sd_mm)} mm, SD AL {f(bio.al_sd_mm)} mm, SD CCT {f(bio.cct_sd_um, 1)} µm, "
         f"SQI retina mín {f(bio.retina_sqi_min)} "
-        "(calibrado con 5 ojos fáquicos de 3 pacientes, 2026)"
+        "(calibrado con 8 ojos fáquicos de 6 pacientes, 2026)"
     )
     if bio.pupil_mm is not None:
         cd.add_note(

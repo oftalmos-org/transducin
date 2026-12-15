@@ -74,11 +74,12 @@ nunca usa esos códigos.
 | `699664006` / `699662005` | SCT | [diop] | K1 / K2 como **potencia** (337.5 / radio). Solo si MYOPI las trae; antes iban en mm |
 
 ACD y LT salen de las 10 tomas (`S0`…`S9`) y de la profundidad de cada ventana (`CEP`), con una recta sobre el
-camino óptico calibrada con 5 ojos fáquicos de 3 pacientes: diferencias con el equipo ≤ 8 µm (ACD) y ≤ 5 µm (LT) por
+camino óptico calibrada con 8 ojos fáquicos de 6 pacientes: diferencias con el equipo ≤ 11 µm (ACD) y ≤ 5 µm (LT) por
 toma. Solo entran las tomas válidas (las que el operador deja marcadas). Si el cristalino no aparece en la mitad de las
 tomas válidas (LIO o afaquia) no se mandan ACD, LT ni la AL de las tomas: el tipo de ojo no está en el `.opt`. La
 pupila usa una escala de cámara **deducida** (0.0986 mm/px); si el operador la edita, el valor editado no está en el
-archivo. El «QI» del equipo no se reproduce todavía.
+archivo. El «QI» del equipo se estima como 17.782 × media(TOMOSQIR, TOMOSQIC) − 5.299 (12 ojos, QI 2 a 10); con QI < 4
+o sin tomas válidas el grupo lleva 111069. El «NG» que el equipo pone solo vive en su base, no en el .opt.
 
 ### Topografía corneal (sitio: Eye; grupo `Transducin-topography-`)
 
