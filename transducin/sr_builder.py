@@ -180,6 +180,79 @@ _GCLIPL_TEMPORAL_CODE = hd_sr.CodedConcept("MGCIPLTEMP", PRIVATE_SCHEME, "mGCIPL
 # magnitudes distintas: con vendor zeiss_cirrus ese valor sale como MGCIPLMIN, no MGCIPLAVG.
 _GCLIPL_MIN_CODE = hd_sr.CodedConcept("MGCIPLMIN", PRIVATE_SCHEME, "mGCIPL minimum thickness (fovea)")
 
+# ── Revo: otras capas en la rejilla ETDRS y mínimo/máximo por sector (privado 99OFTALMOS) ───────────────
+# Código = prefijo + sector (C, S1, N1, I1, T1, S2, N2, I2, T2); mínimo y máximo = prefijo + MIN/MAX + sector.
+# RET = retina completa (los promedios usan LOINC 57109-1…57117-4), IRET = interna, ORET = externa, EZRPE = MZ/EZ-EPR.
+_LAYER_GRIDS = {
+    "inner_retina_grid": ("IRET", "Inner retina"),
+    "outer_retina_grid": ("ORET", "Outer retina"),
+    "ezrpe_grid": ("EZRPE", "MZ/EZ-RPE"),
+}
+_ETDRS_NAMES = {
+    "C": "central",
+    "S1": "inner superior",
+    "N1": "inner nasal",
+    "I1": "inner inferior",
+    "T1": "inner temporal",
+    "S2": "outer superior",
+    "N2": "outer nasal",
+    "I2": "outer inferior",
+    "T2": "outer temporal",
+}
+
+
+def _layer_grid_measurements(grid, prefix: str, meaning: str, lat: str, with_mean: bool) -> list:
+    out = []
+    for key, name in _ETDRS_NAMES.items():
+        site = [_finding_site(_SITE_FOVEA if key == "C" else _SITE_RETINA, lat)]
+        value = getattr(grid, key, None)
+        if with_mean and value is not None:
+            code = hd_sr.CodedConcept(f"{prefix}{key}", PRIVATE_SCHEME, f"{meaning} {name} subfield thickness")
+            out.append(_measurement(code, round(value, 1), _UM, f"{prefix}-{key}", site))
+        for kind, values in (("MIN", grid.minimum), ("MAX", grid.maximum)):
+            if values and values.get(key) is not None:
+                code = hd_sr.CodedConcept(
+                    f"{prefix}{kind}{key}", PRIVATE_SCHEME, f"{meaning} {name} subfield {kind.lower()}imum"
+                )
+                out.append(_measurement(code, round(values[key], 1), _UM, f"{prefix}-{kind}-{key}", site))
+    return out
+
+
+# ── Vista «Ganglionar» del Revo (privado 99OFTALMOS): anillo elíptico 0.5×0.6–2.0×2.4 mm ─────────
+# Promedio (…AVG), mínimo (…MIN, percentil 1 del anillo) y 6 sectores de 60°: S, SN, IN, I, IT, ST.
+# Capas: mRNFL = NFL (ILM a NFL/GCL), mGCIPL = GCL+IPL (NFL/GCL a IPL/INL), GCC = NFL+GCL+IPL.
+_GANGLION_PREFIX = {
+    "mrnfl_grid": ("MRNFL", "Macular RNFL"),
+    "gcipl_grid": ("MGCIPL", "mGCIPL"),
+    "gcc_grid": ("MGCC", "Macular GCC"),
+}
+_GANGLION_SECTOR_NAMES = {
+    "S": "superior",
+    "SN": "superonasal",
+    "IN": "inferonasal",
+    "I": "inferior",
+    "IT": "inferotemporal",
+    "ST": "superotemporal",
+}
+
+
+def _ganglion_codes(attr: str) -> list[tuple[str, hd_sr.CodedConcept]]:
+    prefix, meaning = _GANGLION_PREFIX[attr]
+    codes = [
+        ("average", hd_sr.CodedConcept(f"{prefix}AVG", PRIVATE_SCHEME, f"{meaning} average thickness")),
+        ("minimum", hd_sr.CodedConcept(f"{prefix}MIN", PRIVATE_SCHEME, f"{meaning} minimum thickness")),
+    ]
+    for key, name in _GANGLION_SECTOR_NAMES.items():
+        codes.append((key, hd_sr.CodedConcept(f"{prefix}G{key}", PRIVATE_SCHEME, f"{meaning} {name} sector thickness")))
+    codes.append(
+        ("hemi_superior", hd_sr.CodedConcept(f"{prefix}HEMS", PRIVATE_SCHEME, f"{meaning} superior hemisphere"))
+    )
+    codes.append(
+        ("hemi_inferior", hd_sr.CodedConcept(f"{prefix}HEMI", PRIVATE_SCHEME, f"{meaning} inferior hemisphere"))
+    )
+    return codes
+
+
 # ── Biometría (SNOMED-CT) ─────────────────────────────────────────────────────
 _AL_CODE = hd_sr.CodedConcept("251692002", "SCT", "Ocular axial length")
 _CCT_CODE = hd_sr.CodedConcept("422162007", "SCT", "Central corneal thickness")
@@ -396,6 +469,32 @@ def _build_macular_group(
                         _UM,
                         f"mGCIPL-{label}",
                         finding_sites=[_finding_site(_SITE_RETINA, lat, mod)],
+                    )
+                )
+
+    # Revo: mínimo y máximo de la retina completa, y las otras capas
+    if data.etdrs_grid is not None:
+        measurements.extend(_layer_grid_measurements(data.etdrs_grid, "RET", "Retina", lat, with_mean=False))
+    for attr, (prefix, meaning) in _LAYER_GRIDS.items():
+        grid = getattr(data, attr, None)
+        if grid is not None and grid.has_data():
+            measurements.extend(_layer_grid_measurements(grid, prefix, meaning, lat, with_mean=True))
+
+    # Revo, vista «Ganglionar»
+    for attr in _GANGLION_PREFIX:
+        grid = getattr(data, attr, None)
+        if grid is None or not grid.has_data():
+            continue
+        for key, code in _ganglion_codes(attr):
+            val = getattr(grid, key, None)
+            if val is not None:
+                measurements.append(
+                    _measurement(
+                        code,
+                        round(val, 1),
+                        _UM,
+                        f"{_GANGLION_PREFIX[attr][0]}-{key}",
+                        finding_sites=[_finding_site(_SITE_RETINA, lat)],
                     )
                 )
 

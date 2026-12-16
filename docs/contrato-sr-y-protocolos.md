@@ -41,9 +41,33 @@ Cada grupo de mediciones lleva un `TrackingIdentifier` que empieza por `Transduc
 |---|---|---|
 | `57109-1` | LN | grosor central (CMT, subcampo central ETDRS) |
 | `57110-9` … `57117-4` | LN | subcampos ETDRS internos y externos |
-| `MRNFLAVG`, `MRNFLSUP`, `MRNFLINF`, `MRNFLNAS`, `MRNFLTEMP` | 99OFTALMOS | capa de fibras **macular**: promedio y sectores |
-| `MGCIPLAVG`, `MGCIPLSUP`, `MGCIPLINF`, `MGCIPLNAS`, `MGCIPLTEMP` | 99OFTALMOS | GCIPL macular |
-| `MGCIPLMIN` | 99OFTALMOS | GCIPL mínimo foveal (Cirrus) |
+| `MRNFLAVG`, `MRNFLMIN`, `MRNFLGS`, `MRNFLGSN`, `MRNFLGIN`, `MRNFLGI`, `MRNFLGIT`, `MRNFLGST` | 99OFTALMOS | Revo: capa de fibras **macular** (ILM a NFL/GCL) en la rejilla ganglionar: promedio, mínimo y 6 sectores |
+| `MGCIPLAVG`, `MGCIPLMIN`, `MGCIPLGS` … `MGCIPLGST` | 99OFTALMOS | Revo: GCL+IPL (NFL/GCL a IPL/INL), misma rejilla |
+| `MGCCAVG`, `MGCCMIN`, `MGCCGS` … `MGCCGST` | 99OFTALMOS | Revo: GCC = NFL+GCL+IPL («NFL+GCL+IPL» del Revo), misma rejilla |
+| `MRNFLSUP`/`INF`/`NAS`/`TEMP`, `MGCIPLSUP`/`INF`/`NAS`/`TEMP` | 99OFTALMOS | Topcon: cuadrantes en un círculo de 1–6 mm (el Revo ya no los manda) |
+| `MGCIPLMIN` | 99OFTALMOS | GCIPL mínimo (Cirrus: mínimo foveal del PDF; Revo: mínimo del anillo) |
+
+**Otras capas del Revo en la rejilla ETDRS** (mapas «Espesor retinal interno», «externo» y «MZ/EZ-RPE»): código =
+prefijo + subcampo (`C`, `S1`, `N1`, `I1`, `T1`, `S2`, `N2`, `I2`, `T2`), todos 99OFTALMOS:
+
+| Prefijo | Capa | Contornos |
+|---|---|---|
+| `IRET` | retina interna | ILM a INL/OPL |
+| `ORET` | retina externa | INL/OPL a Bruch |
+| `EZRPE` | MZ/EZ-EPR | ONL/IS a Bruch |
+
+Mínimo y máximo por subcampo (selector «Mínimo»/«Máximo» del Revo): prefijo + `MIN`/`MAX` + subcampo, también para la
+retina completa con prefijo `RET` (por ejemplo `RETMINC`, `EZRPEMAXS1`); son el percentil 0.1 y el 99.9 del subcampo (casi exactos, sin depender de un solo píxel con ruido). Son dato de apoyo: el valor principal es el promedio. Comparado con el Revo (retina total, interna, externa y MZ/EZ): casi todos los sectores a ±5 µm, el peor a 11 µm; el mínimo del anillo
+interno puede diferir hasta ~20 µm porque cae en la pendiente de la foseta y depende del centrado (el Revo usa el suyo). El
+volumen no se manda: es promedio × área (centro 0.785, cada cuarto interno 1.571 y externo 5.301 mm²).
+
+**Rejilla ganglionar del Revo** (vista «Ganglionar» y Widefield 3D): anillo elíptico centrado en la fóvea, radios
+0.5 × 0.6 mm a 2.0 × 2.4 mm (vertical × horizontal), con 6 sectores de 60°: S (60–120°), SN (0–60°), IN (300–360°),
+I (240–300°), IT (180–240°), ST (120–180°), donde 0° es nasal y 90° superior. Hemisferios `…HEMS` / `…HEMI`:
+mitad superior e inferior del mismo anillo. El mínimo es el percentil 1 del
+anillo. Validado con el Revo en 2 máculas y 1 Widefield (2026): sectores a ≤ 3 µm, promedio y mínimo a ≤ 1 µm.
+
+**Los SR de Revo anteriores a dic-2026 traen mRNFL y mGCIPL de otras capas** (GCL sola e IPL+INL): no usarlos.
 
 ### Disco (sitio: Optic nerve head)
 

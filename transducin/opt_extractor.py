@@ -604,9 +604,7 @@ def extract_from_opt(
         try:
             from transducin.revo_opt_reader import (
                 compute_etdrs,
-                compute_gcl_ipl,
                 compute_peripapillary_rnfl,
-                compute_rnfl_sectors,
                 extract_disc_center,
                 extract_layer,
                 parse_octparams,
@@ -729,8 +727,6 @@ def extract_from_opt(
             elif cd.laterality:
                 from transducin.revo_opt_reader import (
                     compute_etdrs,
-                    compute_gcl_ipl,
-                    compute_rnfl_sectors,
                     extract_layer,
                     parse_octparams,
                     parse_opt_chunks,
@@ -741,8 +737,6 @@ def extract_from_opt(
                 params = parse_octparams(raw, chunks)
                 top = extract_layer(raw, chunks, "TOP")  # ILM = superficie retinal
                 nfl = extract_layer(raw, chunks, "NFL")
-                gcl = extract_layer(raw, chunks, "GCL")
-                inl = extract_layer(raw, chunks, "INL")
                 bm = extract_layer(raw, chunks, "BM")
                 lat = cd.laterality
                 # Orientación validada de Revo (ADR-033); sin ella las funciones aplican la regla heredada.
@@ -765,49 +759,40 @@ def extract_from_opt(
                         etdrs.T1,
                     )
 
-                # En Widefield 3D el RNFL que vale es el peripapilar (lo calcula el bloque de disco)
-                rnfl = (
-                    None
-                    if cd.study_type == "wide_3d"
-                    else compute_rnfl_sectors(
-                        nfl, gcl, params, laterality=lat, center=fovea_center, orientation=REVO_VALIDATED
+                # Otras capas del Revo en la rejilla ETDRS (mapas «Espesor retinal interno/externo» y «MZ/EZ-RPE»);
+                # validado con el equipo en 2 ojos (26-feb-2026): ≤ 3 µm por sector.
+                inl = extract_layer(raw, chunks, "INL")
+                onl = extract_layer(raw, chunks, "ONL")
+                for attr, inner, outer in (
+                    ("inner_retina_grid", top, inl),
+                    ("outer_retina_grid", inl, bm),
+                    ("ezrpe_grid", onl, bm),
+                ):
+                    layer_grid = compute_etdrs(
+                        inner, outer, params, laterality=lat, center=fovea_center, orientation=REVO_VALIDATED
                     )
-                )
-                if rnfl is not None and rnfl.has_data():
-                    cd.rnfl = rnfl
-                    cd.add_note(
-                        f"CONFIRMED: mRNFL global={rnfl.global_avg:.1f} "
-                        f"S={rnfl.superior:.1f} N={rnfl.nasal:.1f} "
-                        f"I={rnfl.inferior:.1f} T={rnfl.temporal:.1f} µm"
-                    )
-                    logger.info(
-                        "mRNFL: global=%.1f S=%.1f N=%.1f I=%.1f T=%.1f µm",
-                        rnfl.global_avg,
-                        rnfl.superior,
-                        rnfl.nasal,
-                        rnfl.inferior,
-                        rnfl.temporal,
-                    )
+                    if layer_grid is not None and layer_grid.has_data():
+                        setattr(cd, attr, layer_grid)
 
-                gclipl = compute_gcl_ipl(
-                    gcl, inl, params, laterality=lat, center=fovea_center, orientation=REVO_VALIDATED
-                )
-                if gclipl is not None and gclipl.has_data():
-                    cd.gcl_ipl = gclipl
-                    cd.gcl_avg_um = gclipl.global_avg
-                    cd.add_note(
-                        f"CONFIRMED: mGCIPL global={gclipl.global_avg:.1f} "
-                        f"S={gclipl.superior:.1f} N={gclipl.nasal:.1f} "
-                        f"I={gclipl.inferior:.1f} T={gclipl.temporal:.1f} µm"
-                    )
-                    logger.info(
-                        "mGCIPL: global=%.1f S=%.1f N=%.1f I=%.1f T=%.1f µm",
-                        gclipl.global_avg,
-                        gclipl.superior,
-                        gclipl.nasal,
-                        gclipl.inferior,
-                        gclipl.temporal,
-                    )
+                # Vista «Ganglionar» del Revo: anillo elíptico 0.5×0.6–2.0×2.4 mm, 6 sectores, promedio y mínimo.
+                # Contornos: NFL = borde NFL/GCL, IPL = borde IPL/INL. Hasta dic-2026 se usaban GCL − NFL e INL − GCL
+                # (otras capas) en un círculo de 1–6 mm; validado contra el equipo en 2 ojos (26-feb-2026).
+                from transducin.revo_opt_reader import compute_ganglion_grid
+
+                ipl = extract_layer(raw, chunks, "IPL")
+                for attr, inner, outer, name in (
+                    ("mrnfl_grid", top, nfl, "mRNFL"),
+                    ("gcipl_grid", nfl, ipl, "mGCIPL"),
+                    ("gcc_grid", top, ipl, "GCC"),
+                ):
+                    grid = compute_ganglion_grid(inner, outer, params, lat, center=fovea_center)
+                    if grid is not None and grid.has_data():
+                        setattr(cd, attr, grid)
+                        cd.add_note(
+                            f"CONFIRMED: {name} (rejilla ganglionar Revo) prom={grid.average:.1f} mín={grid.minimum:.1f} µm"
+                        )
+                if cd.gcipl_grid is not None:
+                    cd.gcl_avg_um = cd.gcipl_grid.average
             else:
                 cd.add_note("ASSUMED: ETDRS/RNFL/mGCIPL no calculable — lateralidad desconocida")
         except Exception as e:
