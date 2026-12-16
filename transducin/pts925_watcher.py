@@ -92,6 +92,9 @@ LOG_DIR = Path(os.environ.get("PTS925_LOG_DIR", "logs"))
 _TRANSDUCIN_CREATOR = MANUFACTURER  # "RetinaOS-Transducin"
 
 CONNECT_TIMEOUT = 10
+# Subir un SR puede tardar más que una consulta cuando Orthanc escribe en el NAS: con un tiempo
+# corto el SR se guarda igual pero aquí se da por fallido y se vuelve a generar (duplicados).
+UPLOAD_TIMEOUT = int(os.environ.get("PTS_UPLOAD_TIMEOUT", "120"))
 
 
 # ── Orthanc REST helpers ────────────────────────────────────────────────────
@@ -157,7 +160,7 @@ def _upload_dicom(dcm_bytes: bytes) -> str | None:
     req.add_header("Content-Type", "application/dicom")
     req.add_header("Authorization", _auth_header())
     try:
-        with urlopen(req, timeout=CONNECT_TIMEOUT) as resp:
+        with urlopen(req, timeout=UPLOAD_TIMEOUT) as resp:
             result = json.loads(resp.read())
             status = result.get("Status", "")
             oid = result.get("ID", "")
@@ -226,8 +229,15 @@ def find_unpaired_opv_series() -> list[dict]:
         patient_id = study_tags.get("PatientID", "")
         study_date = study_tags.get("StudyDate", "")
 
-        # 3. Verificar si el estudio ya tiene un SR Transducin
-        if _study_has_transducin_sr(study_oid):
+        # 3. Verificar si el estudio ya tiene un SR Transducin. Si Orthanc no respondió (None)
+        #    no se sabe: no se toca en esta pasada, para no duplicar el SR.
+        has_sr = _study_has_transducin_sr(study_oid)
+        if has_sr is None:
+            logger.warning(
+                "No se pudo comprobar si el estudio %s ya tiene SR; se reintenta en la próxima pasada.", study_oid[:8]
+            )
+            continue
+        if has_sr:
             continue
 
         instances = series_info.get("Instances", [])
@@ -248,22 +258,25 @@ def find_unpaired_opv_series() -> list[dict]:
     return unpaired
 
 
-def _study_has_transducin_sr(study_oid: str) -> bool:
+def _study_has_transducin_sr(study_oid: str) -> bool | None:
     """Verifica si un estudio ya tiene un SR generado por Transducin.
 
     Busca series con Modality=SR dentro del estudio y revisa si alguna
     instancia tiene el tag privado Transducin (0009,0010).
+    Devuelve None si Orthanc no respondió a alguna consulta: no se puede saber.
     """
     base = _base_url()
 
     study_info = _get_json(f"{base}/studies/{study_oid}")
     if not study_info:
-        return False
+        return None
 
+    unknown = False
     # Revisar todas las series del estudio
     for series_oid in study_info.get("Series", []):
         series_info = _get_json(f"{base}/series/{series_oid}")
         if not series_info:
+            unknown = True
             continue
 
         series_tags = series_info.get("MainDicomTags", {})
@@ -281,6 +294,7 @@ def _study_has_transducin_sr(study_oid: str) -> bool:
         # Obtener tags de la primera instancia
         inst_tags = _get_json(f"{base}/instances/{sr_instances[0]}/simplified-tags")
         if not inst_tags:
+            unknown = True
             continue
 
         # Buscar tag privado Transducin o SeriesDescription que lo identifique
@@ -296,7 +310,7 @@ def _study_has_transducin_sr(study_oid: str) -> bool:
         if "PTS 925" in mfr_model:
             return True
 
-    return False
+    return None if unknown else False
 
 
 def process_unpaired_opv(entry: dict) -> bool:
@@ -322,7 +336,7 @@ def process_unpaired_opv(entry: dict) -> bool:
         len(instances),
     )
 
-    # Procesar cada instancia OPV de la serie
+    # Procesar cada instancia OPV de la serie (una serie = un ojo; basta un SR por serie)
     for inst_oid in instances:
         # 1. Descargar DICOM OPV
         dcm_bytes = _get_bytes(f"{base}/instances/{inst_oid}/file")
@@ -395,8 +409,10 @@ def process_unpaired_opv(entry: dict) -> bool:
         if oid:
             logger.info("  SR subido a Orthanc: %s", oid)
             return True
-        else:
-            logger.error("  Upload SR fallo para %s", inst_oid)
+        # Sin respuesta no se sabe si Orthanc lo guardó: no se genera otro SR con la siguiente
+        # instancia. La próxima pasada comprueba si quedó y, si no, lo reintenta.
+        logger.error("  Upload SR fallo para %s", inst_oid)
+        return False
 
     return False
 
@@ -409,11 +425,29 @@ _original_extract = extract_from_dicom
 
 
 def extract_from_dicom(source) -> Optional:
-    """Wrapper que acepta Path/str o Dataset directamente."""
-    if isinstance(source, Dataset):
-        # Reusar la lógica de extracción pero desde Dataset en memoria
-        return _extract_from_dataset(source)
-    return _original_extract(source)
+    """Wrapper que acepta Path/str o Dataset directamente.
+
+    Con un Dataset: si trae el informe PDF del PTS 925Wi (lo habitual) se leen sus índices del PDF;
+    si no, los tags estándar del OPV. Si no sale ningún dato (MD, PSD, VFI ni puntos) devuelve
+    None: un SR vacío no sirve y, una vez subido, impide generar el bueno.
+    """
+    if not isinstance(source, Dataset):
+        return _original_extract(source)
+    from transducin.pts925_extractor import extract_from_dataset as _pdf_extract
+    from transducin.pts925_extractor import has_embedded_pdf
+
+    vf = None
+    if has_embedded_pdf(source):
+        try:
+            vf = _pdf_extract(source, source=str(source.get("SOPInstanceUID", "")))
+        except ValueError as e:
+            logger.warning("  PDF del PTS no legible: %s", e)
+    if vf is None:
+        vf = _extract_from_dataset(source)
+    if vf is not None and vf.md_db is None and vf.psd_db is None and vf.vfi_pct is None and not vf.points:
+        logger.warning("  Sin índices ni puntos en %s — no se genera SR", source.get("SOPInstanceUID", "?"))
+        return None
+    return vf
 
 
 def _extract_from_dataset(ds: Dataset):
@@ -594,6 +628,12 @@ def _poll_and_watch(failed_polls: int) -> int:
 
 
 def _setup_logging(log_dir: Path) -> None:
+    # Como servicio, stdout va a un archivo en cp1252: sin esto, un «→» o un acento rompe la línea del log.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = log_dir / f"pts925_{datetime.now().strftime('%Y%m%d')}.log"
 
@@ -602,7 +642,7 @@ def _setup_logging(log_dir: Path) -> None:
         level=logging.INFO,
         format=fmt,
         handlers=[
-            logging.FileHandler(str(log_file)),
+            logging.FileHandler(str(log_file), encoding="utf-8"),
             logging.StreamHandler(sys.stdout),
         ],
     )

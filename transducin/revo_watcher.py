@@ -673,6 +673,12 @@ class RevoOptHandler(FileSystemEventHandler):
 
 
 def _setup_logging(log_dir: Path) -> None:
+    # Como servicio, stdout va a un archivo en cp1252: sin esto, un «→» o un acento rompe la línea del log.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = log_dir / f"revo_{datetime.now().strftime('%Y%m%d')}.log"
     fmt = "%(asctime)s [%(levelname)s] %(message)s"
@@ -680,7 +686,7 @@ def _setup_logging(log_dir: Path) -> None:
         level=logging.INFO,
         format=fmt,
         handlers=[
-            logging.FileHandler(str(log_file)),
+            logging.FileHandler(str(log_file), encoding="utf-8"),
             logging.StreamHandler(sys.stdout),
         ],
     )
