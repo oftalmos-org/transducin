@@ -364,6 +364,56 @@ def compute_topography(top: np.ndarray, bottom: np.ndarray, axial_um: float, lat
     return res
 
 
+# ── Queratometría (Kf / Ks / eje) desde la topografía ─────────────────────────
+# El ancho del barrido crece con la profundidad (haz en abanico): sin corregirlo, la K sale de más en córneas que
+# quedan hondas en la imagen (+3…+5 D a 2.5 mm) y de menos en las que quedan arriba. x real = x · (1 + (z − z0) / L).
+# Calibrado contra la SimK de 10 ojos en pantalla del Revo (16 y 26 meridianos): Km dentro de ±0.6 D, eje ±10°;
+# Kf/Ks ±1 D (dejando un ojo fuera: rms 0.50 D). Por eso Kf/Ks no salen en el SR salvo con interruptor.
+KERATO_SCALE_L_MM = 28.9
+KERATO_SCALE_Z0_MM = 0.47
+KERATO_AXIAL_INDEX = 1.351
+KERATO_FIT_HALF_MM = 1.91
+
+
+@dataclass
+class KeratometryResult:
+    kf_d: float  # K plana (D)
+    ks_d: float  # K curva (D)
+    km_d: float  # (Kf + Ks) / 2
+    flat_axis_deg: float  # eje de la K plana, TABO 0–180
+    n_meridians: int
+
+
+def compute_keratometry(top: np.ndarray, axial_um: float, lateral_um: float) -> KeratometryResult | None:
+    """Kf, Ks, eje plano y Km de la superficie anterior: círculo por meridiano y 2.º armónico sobre todos.
+
+    K(θ) = a + b·cos 2θ + c·sin 2θ con θ_k = 180°·k / N; los meridianos se recorren en sentido horario (TABO).
+    """
+    n = topography_meridians(top.shape[0])
+    if not n:
+        return None
+    n_a = top.shape[1]
+    u = (np.arange(n_a) - (n_a - 1) / 2) * lateral_um / 1000.0
+    scale = axial_um / 1000.0 / KERATO_AXIAL_INDEX
+    ks = []
+    for k in range(n):
+        v = top[k] > 0
+        z = top[k][v] * scale
+        x = u[v] * (1 + (z - KERATO_SCALE_Z0_MM) / KERATO_SCALE_L_MM)
+        c = np.abs(x) <= KERATO_FIT_HALF_MM
+        r = _circle_radius(x[c], z[c])
+        if not r:
+            return None
+        ks.append(KERATOMETRIC_INDEX_DIFF / r)
+    th = np.pi * np.arange(n) / n
+    A = np.column_stack([np.ones(n), np.cos(2 * th), np.sin(2 * th)])
+    (m, a, b), *_ = np.linalg.lstsq(A, np.array(ks), rcond=None)
+    amp = float(np.hypot(a, b))
+    steep = (math.degrees(math.atan2(b, a)) / 2) % 180
+    flat_axis = (180 - (steep + 90)) % 180
+    return KeratometryResult(float(m - amp), float(m + amp), float(m), float(flat_axis), n)
+
+
 def topography_tqf(data: bytes, chunks: dict[str, dict]) -> int | None:
     """``TopoTQF`` de ``CUSTOMPARAMS``: 1 = Ok, 2 = «!» en el equipo."""
     v = parse_custom_params(data, chunks).get("TopoTQF")
