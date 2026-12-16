@@ -73,7 +73,8 @@ WTW_MM_PER_PX = 0.0986
 TOPO_CORNEA_INDEX = 1.369  # índice para la escala axial de la córnea
 KERATOMETRIC_INDEX_DIFF = 337.5  # K (D) = 337.5 / R (mm), índice queratométrico 1.3375
 POSTERIOR_INDEX_DIFF = -40.0  # K posterior (D) = (1.336 − 1.376) × 1000 / R (mm)
-TOPO_MERIDIANS = 16
+TOPO_MERIDIANS = 16  # mínimo de meridianos (el Revo hace 16 o 26 según el modo)
+TOPO_EXTRA_ROWS = 2  # las 2 últimas filas de TOP/BOTTOM no son meridianos (cortes de referencia casi planos)
 TOPO_FIT_HALF_MM = 1.5  # círculo ajustado en la zona central de 3 mm
 TOPO_CCT_HALF_COLS = 5
 
@@ -311,6 +312,12 @@ def _circle_radius(x: np.ndarray, z: np.ndarray) -> float | None:
     return float(np.sqrt(r2)) if r2 > 0 else None
 
 
+def topography_meridians(n_rows: int) -> int:
+    """Meridianos de una topografía con ``n_rows`` filas en TOP/BOTTOM (0 si no alcanza el mínimo)."""
+    n = n_rows - TOPO_EXTRA_ROWS
+    return n if n >= TOPO_MERIDIANS else 0
+
+
 @dataclass
 class TopographyResult:
     km_d: float | None = None
@@ -320,18 +327,21 @@ class TopographyResult:
 
 
 def compute_topography(top: np.ndarray, bottom: np.ndarray, axial_um: float, lateral_um: float) -> TopographyResult:
-    """Km anterior, K posterior media y CCT de los meridianos 0–15 (filas = cortes, columnas = A-scans).
+    """Km anterior, K posterior media y CCT de los meridianos (filas = cortes, columnas = A-scans).
 
-    Km = promedio de 337.5 / R de un círculo ajustado a |x| ≤ 1.5 mm de cada meridiano (16 meridianos equiespaciados
-    en 180°: el promedio es el término constante del ajuste sinusoidal). La escala axial es ``axial_um / 1.369``.
+    El Revo guarda N meridianos equiespaciados en 180° (16 o 26) seguidos de 2 cortes que no son meridianos:
+    se usan las primeras ``filas − 2``. Km = promedio de 337.5 / R de un círculo ajustado a |x| ≤ 1.5 mm de cada
+    meridiano (con meridianos equiespaciados, el promedio es el término constante del ajuste sinusoidal). Usar
+    sólo una parte de los meridianos sesga Km hacia los que cubre. La escala axial es ``axial_um / 1.369``.
     """
     n_a = top.shape[1]
     x = (np.arange(n_a) - (n_a - 1) / 2) * lateral_um / 1000.0
     scale = axial_um / 1000.0 / TOPO_CORNEA_INDEX
     central = np.abs(x) <= TOPO_FIT_HALF_MM
     c = n_a // 2
+    n_mer = topography_meridians(top.shape[0])
     ka, kp, cct = [], [], []
-    for k in range(min(TOPO_MERIDIANS, top.shape[0])):
+    for k in range(n_mer):
         v = (top[k] > 0) & central
         r = _circle_radius(x[v], top[k][v] * scale)
         if r:
@@ -345,9 +355,9 @@ def compute_topography(top: np.ndarray, bottom: np.ndarray, axial_um: float, lat
         if (seg_t > 0).all() and (seg_b > 0).all():
             cct.append(float((seg_b - seg_t).mean()) * axial_um / TOPO_CORNEA_INDEX)
     res = TopographyResult(n_meridians=len(ka))
-    if len(ka) == TOPO_MERIDIANS:
+    if n_mer and len(ka) == n_mer:
         res.km_d = float(np.mean(ka))
-    if len(kp) == TOPO_MERIDIANS:
+    if n_mer and len(kp) == n_mer:
         res.kpost_d = float(np.mean(kp))
     if cct:
         res.cct_um = float(np.median(cct))

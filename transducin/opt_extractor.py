@@ -1063,7 +1063,7 @@ def extract_from_opt(
                 params = parse_octparams(raw_bytes, chunks)
                 top = extract_layer(raw_bytes, chunks, "TOP")
                 bottom = _extract_layer_with_fallback(raw_bytes, chunks, "BOTTOM", "BM")
-                if top is not None and bottom is not None and top.shape[0] >= revo_anterior.TOPO_MERIDIANS:
+                if top is not None and bottom is not None and revo_anterior.topography_meridians(top.shape[0]):
                     topo = revo_anterior.compute_topography(top, bottom, params["axial_um"], params["lateral_um"])
                     cd.topo_km_d = topo.km_d
                     cd.topo_kpost_d = topo.kpost_d
@@ -1077,7 +1077,7 @@ def extract_from_opt(
                         f"CCT {topo.cct_um} µm (escala axial / {revo_anterior.TOPO_CORNEA_INDEX}); TopoTQF={cd.topo_tqf}"
                     )
                 else:
-                    cd.add_note("ASSUMED: topografía sin contornos TOP/BOTTOM en 16 meridianos — sin medidas")
+                    cd.add_note("ASSUMED: topografía sin contornos TOP/BOTTOM en 16 o más meridianos — sin medidas")
             else:
                 cd.add_note("ASSUMED: segmento anterior sin TOPOCOREL — no es topografía, sin medidas")
         except Exception as e:
