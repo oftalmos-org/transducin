@@ -217,6 +217,47 @@ def _wait_for_segmentation(
 # ── Pipeline principal ───────────────────────────────────────────────────────
 
 
+def sr_study_uid(
+    opt_path: Path,
+    cd,
+    ref_ds=None,
+    fallback_uid: str | None = None,
+    lookup: bool = True,
+) -> str | None:
+    """StudyInstanceUID del SR: el del mismo examen, nunca «el primer estudio del día».
+
+    Orden:
+      1. El de las imágenes DICOM de este .opt (el SR va junto a sus imágenes).
+      2. El que el Revo guarda en el chunk PARAMS del .opt (biometría y demás sin imagen):
+         es el estudio que el propio Revo creó para ese examen.
+      3. Solo si el .opt no lo trae: buscar en Orthanc por paciente y fecha, y usarlo
+         únicamente si ese día hay un solo estudio. Con varios, fallback_uid (estudio nuevo)
+         antes que meter el SR en el examen equivocado.
+    """
+    if ref_ds is not None and getattr(ref_ds, "StudyInstanceUID", None):
+        return str(ref_ds.StudyInstanceUID)
+    try:
+        from transducin.revo_opt_reader import extract_study_uid, parse_opt_chunks
+
+        data = Path(opt_path).read_bytes()
+        uid = extract_study_uid(data, parse_opt_chunks(data))
+    except Exception as e:
+        logger.warning("  StudyInstanceUID del .opt no legible: %s", e)
+        uid = None
+    if uid:
+        return uid
+    if not lookup or not cd.noel_id or not cd.study_date or fallback_uid is None:
+        return fallback_uid
+    return resolve_study_uid(
+        noel_id=cd.noel_id,
+        study_date=cd.study_date,
+        fallback_uid=fallback_uid,
+        orthanc_base_url=_orthanc_url(),
+        auth=_orthanc_auth(),
+        unique_only=True,
+    )
+
+
 def process_opt(
     opt_path: Path,
     output_dir: Path,
@@ -312,15 +353,7 @@ def process_opt(
             from transducin.sr_builder import build_sr
 
             ref_ds = pydicom.dcmread(str(dcm_paths[0])) if dcm_paths else None
-            fallback_uid = ref_ds.StudyInstanceUID if ref_ds else str(_gen_uid())
-
-            study_uid = resolve_study_uid(
-                noel_id=cd.noel_id,
-                study_date=cd.study_date or "",
-                fallback_uid=fallback_uid,
-                orthanc_base_url=_orthanc_url(),
-                auth=_orthanc_auth(),
-            )
+            study_uid = sr_study_uid(opt_path, cd, ref_ds, fallback_uid=str(_gen_uid()))
 
             stem = opt_path.stem.replace(" ", "_")
             sr_path = output_dir / "sr" / f"{stem}_SR.dcm"
@@ -448,7 +481,12 @@ def _dry_run_single(opt_path: Path, output_dir: Path, noel_index: dict[str, str]
         sr_dir = output_dir / "dry_run" / "sr"
         stem = opt_path.stem.replace(" ", "_")
         sr_path = sr_dir / f"{stem}_SR.dcm"
-        sr_ds = build_sr(cd, reference_dataset=ref_ds, output_path=sr_path)
+        sr_ds = build_sr(
+            cd,
+            reference_dataset=ref_ds,
+            output_path=sr_path,
+            study_instance_uid=sr_study_uid(opt_path, cd, ref_ds, fallback_uid=None, lookup=False),
+        )
         print(f"  SR guardado: {sr_path}")
         print(f"  PatientID:   {sr_ds.PatientID}")
         print(f"  StudyDate:   {sr_ds.StudyDate}")

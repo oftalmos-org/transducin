@@ -87,6 +87,7 @@ def resolve_study_uid(
     fallback_uid: str,
     orthanc_base_url: str | None = None,
     auth: tuple[str, str] | None = None,
+    unique_only: bool = False,
 ) -> str:
     """Devuelve el StudyInstanceUID de un estudio existente en Orthanc.
 
@@ -96,11 +97,13 @@ def resolve_study_uid(
     Si no hay ninguno (o Orthanc no responde), devuelve fallback_uid.
 
     Args:
-        noel_id:          PatientID NOEL (p.ej. "JAHJ19870831").
+        noel_id:          PatientID NOEL (p.ej. "ABCD19800101").
         study_date:       Fecha YYYYMMDD del estudio a buscar.
         fallback_uid:     UID a devolver si no se encuentra ningún estudio existente.
         orthanc_base_url: URL base REST de Orthanc (default: env/constante ORTHANC_HTTP_*).
         auth:             (user, password) para Basic Auth (default: ORTHANC_HTTP_USER/PASS).
+        unique_only:      si True y ese día hay varios estudios, devuelve fallback_uid en vez del
+                          primero (que puede ser otro examen del mismo día).
 
     Returns:
         str — StudyInstanceUID (existente o fallback).
@@ -125,6 +128,14 @@ def resolve_study_uid(
 
     if not isinstance(result, list) or len(result) == 0:
         logger.debug("resolve_study_uid: %s/%s no encontrado en Orthanc — nuevo estudio", noel_id, study_date)
+        return fallback_uid
+
+    if unique_only and len(result) > 1:
+        logger.warning(
+            "resolve_study_uid: %d estudios el %s — no se elige uno al azar; usando fallback UID",
+            len(result),
+            study_date,
+        )
         return fallback_uid
 
     # Hay al menos un estudio — obtener su StudyInstanceUID
