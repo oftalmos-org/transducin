@@ -30,6 +30,7 @@ dependencies = [
     "pdf2image>=1.17.0",
     "pytesseract>=0.3.10",
     "psutil>=5.9.0",
+    "python-dotenv>=1.0.0",  # los watchers y el monitor leen .env
     # API + image generation
     "matplotlib>=3.8.0",
     "fastapi>=0.111.0",
