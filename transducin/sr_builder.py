@@ -126,6 +126,22 @@ _RNFL_SUPERIOR_CODE = hd_sr.CodedConcept("131266", "DCM", "RNFL superior sector 
 _RNFL_TEMPORAL_CODE = hd_sr.CodedConcept("131267", "DCM", "RNFL temporal sector thickness")
 _RNFL_NASAL_CODE = hd_sr.CodedConcept("131268", "DCM", "RNFL nasal sector thickness")
 
+# ── RNFL peripapilar detallado (privado 99OFTALMOS; sin código DCM equivalente) ──
+# Hemisferios, 12 horas de reloj (vistas como en la foto de fondo: 12 = superior; en OD las 3
+# son nasal y en OS las 3 son temporal), desviación estándar y perfil TSNIT por ángulo
+# anatómico (0 = temporal, 90 = superior, 180 = nasal, 270 = inferior).
+_RNFL_HEMI_SUP_CODE = hd_sr.CodedConcept("RNFLHEMSUP", PRIVATE_SCHEME, "RNFL superior hemisphere thickness")
+_RNFL_HEMI_INF_CODE = hd_sr.CodedConcept("RNFLHEMINF", PRIVATE_SCHEME, "RNFL inferior hemisphere thickness")
+_RNFL_SD_CODE = hd_sr.CodedConcept("RNFLSD", PRIVATE_SCHEME, "RNFL ring profile standard deviation")
+_RNFL_CLOCK_CODES = [
+    hd_sr.CodedConcept(f"RNFLCLK{h:02d}", PRIVATE_SCHEME, f"RNFL clock hour {h} thickness") for h in range(1, 13)
+]
+
+
+def _rnfl_tsnit_code(angle_deg: int) -> hd_sr.CodedConcept:
+    return hd_sr.CodedConcept(f"RNFLTSNIT{angle_deg:03d}", PRIVATE_SCHEME, f"RNFL ring thickness at {angle_deg} deg")
+
+
 # ── mRNFL macular (privado 99OFTALMOS) ───────────────────────────────────────
 # Los DCM 131264-131268 son RNFL peripapilar; la capa de fibras de un cubo macular es otra
 # magnitud y lleva código propio.
@@ -538,6 +554,30 @@ def _build_peripapillary_group(
                     )
                 )
 
+    # Detalle del anillo (solo cuando el equipo da el cubo y se calcula el perfil)
+    if data.rnfl is not None and data.study_type in ("optic_nerve", "wide_3d"):
+        site = [_finding_site(_SITE_OPTIC_HEAD, lat)]
+        for value, code, label in (
+            (data.rnfl.hemi_superior, _RNFL_HEMI_SUP_CODE, "pRNFL-hemi-superior"),
+            (data.rnfl.hemi_inferior, _RNFL_HEMI_INF_CODE, "pRNFL-hemi-inferior"),
+            (data.rnfl.profile_sd, _RNFL_SD_CODE, "pRNFL-profile-SD"),
+        ):
+            if value is not None:
+                measurements.append(_measurement(code, round(value, 1), _UM, label, finding_sites=site))
+        for hour, value in enumerate(data.rnfl.clock_hours or [], start=1):
+            if value is not None:
+                measurements.append(
+                    _measurement(_RNFL_CLOCK_CODES[hour - 1], round(value, 1), _UM, f"pRNFL-clock-{hour}", site)
+                )
+        tsnit = data.rnfl.tsnit or []
+        step = 360 // len(tsnit) if tsnit else 0
+        for i, value in enumerate(tsnit):
+            if value is not None:
+                angle = i * step
+                measurements.append(
+                    _measurement(_rnfl_tsnit_code(angle), round(value, 1), _UM, f"pRNFL-TSNIT-{angle:03d}", site)
+                )
+
     # C/D ratio — en Revo (cup_method definido) es la razón de áreas copa/disco (ADR-034)
     if data.cup_disc_ratio is not None:
         measurements.append(
@@ -612,6 +652,12 @@ def _build_peripapillary_group(
 
     if not measurements:
         return None
+
+    # SQI del cubo, también en el grupo de disco (antes solo iba en el macular)
+    if data.sqi_mean is not None and data.sqi_mean > 0 and data.study_type in ("optic_nerve", "wide_3d"):
+        measurements.append(
+            _measurement(_SQI_CODE, round(data.sqi_mean, 4), _RATIO, "SQI-mean", [_finding_site(_SITE_EYE, lat)])
+        )
 
     # Calidad subóptima (QI NG): el visor no debe usar estas medidas en la progresión
     poor = data.low_quality or (data.sqi_mean is not None and 0 < data.sqi_mean < _SQI_WARN_THRESHOLD)

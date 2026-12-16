@@ -78,6 +78,15 @@ anillo. Validado con el Revo en 2 máculas y 1 Widefield (2026): sectores a ≤ 
 | `247225001` | SCT | C/D (en Revo, razón de áreas; ADR-034) |
 | `370937003` | SCT | C/D vertical |
 | `HCDR`, `DISCAREA`, `RIMAREA`, `CUPVOL`, `CUPAREA`, … | 99OFTALMOS | resto de medidas de disco (ADR-034) |
+| `RNFLHEMSUP` / `RNFLHEMINF` | 99OFTALMOS | RNFL peripapilar hemisferio superior / inferior (Revo) |
+| `RNFLCLK01` … `RNFLCLK12` | 99OFTALMOS | RNFL por hora de reloj (Revo), **vista como en la foto de fondo**: 12 = superior; en OD las 3 son nasal, en OS las 3 son temporal (igual que el reporte del Revo) |
+| `RNFLTSNIT000` … `RNFLTSNIT355` | 99OFTALMOS | perfil del anillo cada 5° por ángulo **anatómico**: 000 = temporal, 090 = superior, 180 = nasal, 270 = inferior. El Revo dibuja la curva empezando en nasal (N-S-T-I-N); el visor puede rotarla |
+| `RNFLSD` | 99OFTALMOS | desviación estándar del perfil TSNIT («Desviación estándar» del Revo) |
+| `111029` | DCM | SQI medio del cubo (escala 0–1), también en el grupo de disco |
+
+La simetría entre ojos («Inter eye symmetry» del Revo) no va en el SR porque cada SR es de un ojo: el visor la
+calcula como la correlación entre los perfiles `RNFLTSNIT*` de OD y OS. Copa V/H y disco V/H salen de los
+diámetros (`CUPDIAMV`/`CUPDIAMH`, `DISCDIAMV`/`DISCDIAMH`).
 
 Los códigos `131264`–`131268` **solo** aparecen en el grupo de disco. La capa de fibras de un cubo macular
 nunca usa esos códigos.
