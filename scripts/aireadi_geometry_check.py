@@ -183,9 +183,7 @@ def main() -> int:
     args.out.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     for key, res in result["verificacion_convencion"].items():
         print(key, res)
-    print(
-        f"Escrito {args.out.name}: {seen} archivos leídos, {sum(g['archivos'][1] for g in groups.values())} de interés"
-    )
+    print(f"Escrito {args.out.name}: {seen} archivos leídos, {sum(g['archivos'][1] for g in groups.values())} de interés")
     return 0
 
 

@@ -791,7 +791,7 @@ def compute_peripapillary_rnfl(
     Returns:
         RNFLSectors con global_avg, superior, inferior, nasal, temporal en µm, o None.
     """
-    from transducin.clinical_data import RNFLSectors
+    from transducin.clinical_data import TSNIT_STEP_DEG, RNFLSectors
 
     if nfl is None or top is None or nfl.shape != top.shape:
         return None
@@ -837,12 +837,36 @@ def compute_peripapillary_rnfl(
     if g is None:
         return None
 
+    def _wrap(a: float) -> float:
+        return (a + 180.0) % 360.0 - 180.0
+
+    def _centered(center_deg: float, half_width: float) -> float | None:
+        return _sector(_wrap(center_deg - half_width), _wrap(center_deg + half_width))
+
+    # Horas de reloj como en la foto de fondo: ángulo de imagen φ (0 = derecha, 90 = arriba).
+    # En OD la derecha de la imagen es nasal (φ = 180 − θ); en OS es temporal (φ = θ).
+    clock: list[float | None] = []
+    for hour in range(1, 13):
+        phi = 90.0 - 30.0 * (hour % 12)
+        theta = 180.0 - phi if right_eye else phi
+        clock.append(_centered(theta, 15.0))
+
+    step = TSNIT_STEP_DEG
+    tsnit = [_centered(float(k * step), step / 2.0) for k in range(360 // step)]
+    present = [v for v in tsnit if v is not None]
+    profile_sd = float(np.std(present)) if len(present) == len(tsnit) else None
+
     return RNFLSectors(
         global_avg=g,
         superior=_sector(45.0, 135.0),
         inferior=_sector(-135.0, -45.0),
         nasal=_sector(135.0, -135.0),  # wraps through ±180°
         temporal=_sector(-45.0, 45.0),
+        hemi_superior=_sector(0.0, 180.0),
+        hemi_inferior=_sector(-180.0, 0.0),
+        clock_hours=clock,
+        tsnit=tsnit,
+        profile_sd=profile_sd,
     )
 
 
@@ -967,6 +991,64 @@ def _sector_means(
     }
 
 
+GANGLION_INNER_UM = (500.0, 600.0)  # radio vertical, horizontal
+GANGLION_OUTER_UM = (2000.0, 2400.0)
+GANGLION_SECTORS_DEG = {
+    "S": (60, 120),
+    "SN": (0, 60),
+    "IN": (300, 360),
+    "I": (240, 300),
+    "IT": (180, 240),
+    "ST": (120, 180),
+}
+
+
+def compute_ganglion_grid(
+    inner: np.ndarray | None,
+    outer: np.ndarray | None,
+    params: dict,
+    laterality: str,
+    center: tuple[float, float] | None = None,
+    sqi: np.ndarray | None = None,
+):
+    """Espesor ``outer − inner`` en el anillo elíptico de la vista «Ganglionar» del Revo.
+
+    Comparado con el reporte del equipo (2 ojos, 26-feb-2026) para «Espesor NFL» (NFL − TOP): promedio y mínimo
+    a ≤ 1 µm, sectores a ≤ 3 µm. Orientación Revo validada (ADR-033).
+    """
+    from transducin.clinical_data import GanglionGrid
+    from transducin.etdrs import REVO_VALIDATED
+
+    if inner is None or outer is None or inner.shape != outer.shape:
+        return None
+    n_b, n_a = inner.shape
+    thickness = _apply_sqi_mask((outer - inner) * params["axial_um"], sqi)
+    valid = (thickness > 0) & (thickness < 300)
+    b0, a0 = center if center is not None else (n_b / 2.0, n_a / 2.0)
+    bscan_um = params["scan_width_mm"] * 1000.0 / n_b
+    B, A = np.meshgrid((np.arange(n_b) - b0) * bscan_um, (np.arange(n_a) - a0) * params["lateral_um"], indexing="ij")
+    (rvi, rhi), (rvo, rho) = GANGLION_INNER_UM, GANGLION_OUTER_UM
+    ring = ((B / rvi) ** 2 + (A / rhi) ** 2 >= 1) & ((B / rvo) ** 2 + (A / rho) ** 2 < 1) & valid
+    if int(ring.sum()) < 50:
+        return None
+    right_eye = laterality.upper() in ("R", "OD")
+    toward_nasal = REVO_VALIDATED.ascan_toward_nasal_od if right_eye else REVO_VALIDATED.ascan_toward_nasal_os
+    x_nasal = A if toward_nasal else -A
+    angles = np.degrees(np.arctan2(-B, x_nasal)) % 360.0  # 0 = nasal, 90 = superior
+
+    def _mean(lo: float, hi: float) -> float | None:
+        m = ring & (angles >= lo) & (angles < hi)
+        return float(thickness[m].mean()) if int(m.sum()) >= 10 else None
+
+    return GanglionGrid(
+        average=float(thickness[ring].mean()),
+        minimum=float(np.percentile(thickness[ring], 1)),
+        **{k: _mean(lo, hi) for k, (lo, hi) in GANGLION_SECTORS_DEG.items()},
+        hemi_superior=_mean(0, 180),
+        hemi_inferior=_mean(180, 360),
+    )
+
+
 def compute_rnfl_sectors(
     nfl: np.ndarray,
     gcl: np.ndarray,
@@ -1042,6 +1124,11 @@ def compute_gcl_ipl(
     )
 
 
+# Mínimo = p0.1 y máximo = p99.9 del subcampo: a pocas µm del Revo sin depender de un solo
+# píxel con ruido.
+ETDRS_MIN_PCT = 0.1
+
+
 def compute_etdrs(
     top: np.ndarray,
     bm: np.ndarray,
@@ -1102,7 +1189,14 @@ def compute_etdrs(
             m = masks[name] & valid
             return float(np.mean(thickness[m])) if int(m.sum()) >= 10 else None
 
-        g = _Grid(**{name: _region_mean(name) for name in ("C", "S1", "N1", "I1", "T1", "S2", "N2", "I2", "T2")})
+        names = ("C", "S1", "N1", "I1", "T1", "S2", "N2", "I2", "T2")
+        g = _Grid(**{name: _region_mean(name) for name in names})
+        g.minimum, g.maximum = {}, {}
+        for name in names:
+            m = masks[name] & valid
+            if int(m.sum()) >= 10:
+                g.minimum[name] = float(np.percentile(thickness[m], ETDRS_MIN_PCT))
+                g.maximum[name] = float(np.percentile(thickness[m], 100 - ETDRS_MIN_PCT))
         return (
             g if any(getattr(g, n) is not None for n in ("C", "S1", "N1", "I1", "T1", "S2", "N2", "I2", "T2")) else None
         )
@@ -1976,8 +2070,6 @@ def read_opt(filepath: str | Path) -> dict:
 
     # Capas de segmentación
     nfl = extract_layer(data, chunks, "NFL")
-    gcl = extract_layer(data, chunks, "GCL")
-    inl = extract_layer(data, chunks, "INL")
     bm = _extract_layer_with_fallback(data, chunks, "BM", "BOTTOM")
     top = extract_layer(data, chunks, "TOP")  # ILM — necesaria para C/D
     all_layers = extract_all_layers(data, chunks)
@@ -2024,8 +2116,11 @@ def read_opt(filepath: str | Path) -> dict:
         etdrs = rnfl = gcl_ipl = None
     else:
         etdrs = compute_etdrs(top, bm, params, sqi=sqi, center=center)
-        rnfl = compute_rnfl_sectors(nfl, gcl, params, sqi=sqi, center=center)
-        gcl_ipl = compute_gcl_ipl(gcl, inl, params, sqi=sqi, center=center)
+        # Contornos del Revo: NFL = borde NFL/GCL, IPL = borde IPL/INL (ver _REVO_LAYER_ORDER).
+        # Antes se usaban GCL − NFL (capa ganglionar sola) e INL − GCL (IPL+INL): capas equivocadas.
+        ipl = extract_layer(data, chunks, "IPL")
+        rnfl = compute_rnfl_sectors(top, nfl, params, sqi=sqi, center=center)
+        gcl_ipl = compute_gcl_ipl(nfl, ipl, params, sqi=sqi, center=center)
 
     # C/D ratio desde ILM morfología + bordes de disco DMARKERS
     cdr = compute_cup_disc_ratio(top, data, chunks, params)

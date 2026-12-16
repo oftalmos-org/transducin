@@ -77,6 +77,10 @@ class ETDRSGrid:
     I2: float | None = None
     T2: float | None = None
 
+    # Revo: mínimo y máximo por sector (selector «Mínimo»/«Máximo» del equipo); clave = nombre del sector
+    minimum: dict[str, float] | None = None
+    maximum: dict[str, float] | None = None
+
     def has_data(self) -> bool:
         return any(v is not None for v in [self.C, self.S1, self.N1, self.I1, self.T1])
 
@@ -90,9 +94,45 @@ class RNFLSectors:
     inferior: float | None = None
     nasal: float | None = None
     temporal: float | None = None
+    # Solo anillo peripapilar (Revo): hemisferios, horas de reloj y perfil TSNIT.
+    hemi_superior: float | None = None
+    hemi_inferior: float | None = None
+    # 12 horas de reloj vistas como en la foto de fondo (12 = superior; en OD las 3 son nasal,
+    # en OS las 3 son temporal). Índice 0 = hora 1 … índice 11 = hora 12.
+    clock_hours: list[float | None] | None = None
+    # Perfil del anillo por ángulo anatómico, cada TSNIT_STEP_DEG grados: 0 = temporal,
+    # 90 = superior, 180 = nasal, 270 = inferior. Índice i = ángulo i × paso.
+    tsnit: list[float | None] | None = None
+    profile_sd: float | None = None  # desviación estándar del perfil TSNIT (µm)
 
     def has_data(self) -> bool:
         return self.global_avg is not None
+
+
+TSNIT_STEP_DEG = 5  # 72 puntos por vuelta
+
+
+@dataclass
+class GanglionGrid:
+    """Análisis ganglionar del Revo (vista «Ganglionar»): anillo elíptico alrededor de la fóvea.
+
+    Radios 0.5 × 0.6 mm (interno) a 2.0 × 2.4 mm (externo), vertical × horizontal, con 6 sectores de 60°:
+    S, SN, IN, I, IT, ST. ``minimum`` es el percentil 1 del anillo (reproduce el «Mínimo» del equipo).
+    """
+
+    average: float | None = None
+    minimum: float | None = None
+    S: float | None = None
+    SN: float | None = None
+    IN: float | None = None
+    I: float | None = None  # nombre del sector, como en el reporte
+    IT: float | None = None
+    ST: float | None = None
+    hemi_superior: float | None = None  # mitad superior del anillo (circulito S/I del Revo)
+    hemi_inferior: float | None = None
+
+    def has_data(self) -> bool:
+        return self.average is not None
 
 
 @dataclass
@@ -133,6 +173,14 @@ class OCTClinicalData:
     # mGCIPL — GCL+IPL, marcador ganglionar para glaucoma
     gcl_ipl: RNFLSectors | None = None
     gcl_avg_um: float | None = None  # mGCIPL global_avg (escalar conveniente)
+    # Revo, vista «Ganglionar» (anillo elíptico, 6 sectores): NFL, GCL+IPL y GCC (NFL+GCL+IPL)
+    mrnfl_grid: GanglionGrid | None = None
+    # Revo, otras capas en la rejilla ETDRS: retina interna (ILM a INL/OPL), externa (INL/OPL a Bruch) y MZ/EZ-EPR
+    inner_retina_grid: ETDRSGrid | None = None
+    outer_retina_grid: ETDRSGrid | None = None
+    ezrpe_grid: ETDRSGrid | None = None
+    gcipl_grid: GanglionGrid | None = None
+    gcc_grid: GanglionGrid | None = None
     cup_disc_ratio: float | None = None
     vcdr: float | None = None  # Vertical Cup/Disc Ratio (Cirrus ONH XML)
     disc_area_mm2: float | None = None  # Área del disco óptico (mm²)
@@ -223,6 +271,7 @@ class OCTClinicalData:
                 self.etdrs_grid is not None and self.etdrs_grid.has_data(),
                 self.rnfl is not None and self.rnfl.has_data(),
                 self.gcl_ipl is not None and self.gcl_ipl.has_data(),
+                any(g is not None and g.has_data() for g in (self.mrnfl_grid, self.gcipl_grid, self.gcc_grid)),
                 self.cup_disc_ratio is not None,
                 self.vcdr is not None,
                 self.disc_area_mm2 is not None,
