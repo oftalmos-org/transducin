@@ -38,6 +38,7 @@ from pathlib import Path
 
 import pdfplumber
 import pydicom
+from pydicom.dataset import Dataset
 
 from transducin.clinical_data import VisualFieldData, VisualFieldPoint
 
@@ -339,6 +340,284 @@ def extract_from_pts(filepath: str | Path) -> VisualFieldData | None:
 
 
 # ── Tests internos ─────────────────────────────────────────────────────────────
+
+
+# ── OPV estructurado (DICOM Ophthalmic Visual Field) ─────────────────────────
+# Lectura de los tags estándar del grupo 0024. La usa pts925_watcher._extract_from_dataset
+# para las series OPV que el PTS 925Wi envía a Orthanc (sin PDF embebido).
+
+
+def _get(ds: Dataset, tag: int | str, default=None):
+    """Extrae un valor de un Dataset DICOM, retornando default si no existe."""
+    try:
+        elem = ds[tag]
+        return elem.value
+    except (KeyError, AttributeError):
+        return default
+
+
+def _get_float(ds: Dataset, tag: int | str, default: float | None = None) -> float | None:
+    """Extrae un valor numérico float."""
+    val = _get(ds, tag, default)
+    if val is None:
+        return None
+    try:
+        return float(val)
+    except (ValueError, TypeError):
+        return default
+
+
+def _get_str(ds: Dataset, tag: int | str, default: str = "") -> str:
+    val = _get(ds, tag, default)
+    if val is None:
+        return default
+    return str(val).strip()
+
+
+def _extract_laterality(ds: Dataset) -> str:
+    """Extrae lateralidad: 'L' o 'R'."""
+    # Primero intentar Laterality (0020,0060)
+    lat = _get_str(ds, "Laterality")
+    if lat in ("L", "R"):
+        return lat
+
+    # Intentar ImageLaterality (0020,0062)
+    lat = _get_str(ds, "ImageLaterality")
+    if lat in ("L", "R"):
+        return lat
+
+    # Intentar desde FrameLaterality en SharedFunctionalGroupsSequence
+    shared = _get(ds, "SharedFunctionalGroupsSequence")
+    if shared:
+        for item in shared:
+            fl_seq = _get(item, "FrameAnatomySequence")
+            if fl_seq:
+                for fl in fl_seq:
+                    lat = _get_str(fl, "FrameLaterality")
+                    if lat in ("L", "R"):
+                        return lat
+
+    return ""
+
+
+def _extract_test_pattern(ds: Dataset) -> str:
+    """Extrae el patrón de test (24-2, 30-2, 10-2, etc.)."""
+    # Visual Field Test Normal Results Sequence puede tener Test Pattern
+    # Also check PerformedProtocolCodeSequence
+    proto = _get(ds, "PerformedProtocolCodeSequence")
+    if proto:
+        for item in proto:
+            meaning = _get_str(item, "CodeMeaning")
+            if meaning:
+                return meaning
+
+    # Check VisualFieldTestNormalsFlag and associated sequences
+    # Fallback: check SeriesDescription or ProtocolName
+    for attr in ("SeriesDescription", "ProtocolName", "StudyDescription"):
+        desc = _get_str(ds, attr)
+        if desc:
+            for pattern in ("24-2", "30-2", "10-2", "Macula", "60-4"):
+                if pattern in desc:
+                    return pattern
+
+    return ""
+
+
+def _extract_strategy(ds: Dataset) -> str:
+    """Extrae la estrategia de test (SITA Standard, SITA Fast, etc.)."""
+    # ScreeningTestModeCodeSequence (0024,0016)
+    seq = _get(ds, (0x0024, 0x0016))
+    if seq:
+        for item in seq:
+            meaning = _get_str(item, "CodeMeaning")
+            if meaning:
+                return meaning
+
+    # Fallback: SeriesDescription
+    desc = _get_str(ds, "SeriesDescription")
+    for strat in (
+        "SITA Standard",
+        "SITA Fast",
+        "Full Threshold",
+        "SITA Faster",
+        "SITA SWAG",
+        "TOP",
+        "Dynamic",
+        "Normal",
+        "Fast",
+    ):
+        if strat.lower() in desc.lower():
+            return strat
+
+    return ""
+
+
+def _extract_fixation_losses(ds: Dataset) -> float | None:
+    """Extrae fracción de pérdidas de fijación (0.0–1.0)."""
+    # FixationSequence (0024,0048) → items con fixation data
+    total = _get(ds, (0x0024, 0x0050))  # FixationCheckedQuantity
+    missed = _get(ds, (0x0024, 0x0051))  # PatientNotProperlyFixatedQuantity
+
+    if total is not None and missed is not None:
+        try:
+            total_n = int(total)
+            missed_n = int(missed)
+            if total_n > 0:
+                return round(missed_n / total_n, 3)
+        except (ValueError, TypeError):
+            pass
+    return None
+
+
+def _extract_global_indices(ds: Dataset) -> tuple[float | None, float | None, float | None, str | None]:
+    """Extrae MD, PSD, VFI y GHT desde el DICOM OPV.
+
+    Busca en múltiples ubicaciones conocidas:
+    1. Tags directos del grupo 0024
+    2. VisualFieldGlobalResultsInterpretationSequence
+    3. Tags privados del PTS 925Wi
+    """
+    md_db: float | None = None
+    psd_db: float | None = None
+    vfi_pct: float | None = None
+    ght: str | None = None
+
+    # ── Tags directos ────────────────────────────────────────────────────────
+    # GeneralizedDefectSensitivityDeviationValue (0024,0065) — puede ser MD
+    md_db = _get_float(ds, (0x0024, 0x0065))
+
+    # VisualFieldMeanSensitivity (0024,0073) — MS, no MD
+    # MeanDeviation no tiene tag estándar dedicado en PS3.6; suele estar en
+    # VisualFieldGlobalResultsInterpretationSequence como coded value.
+
+    # ── VisualFieldGlobalResultsInterpretationSequence (0024,0067) ───────────
+    global_seq = _get(ds, (0x0024, 0x0067))
+    if global_seq:
+        for item in global_seq:
+            _parse_global_result_item(item, locals_dict := {})
+            md_db = locals_dict.get("md", md_db)
+            psd_db = locals_dict.get("psd", psd_db)
+            vfi_pct = locals_dict.get("vfi", vfi_pct)
+
+    # ── ResultsNormalsFlag (0024,0064) — GHT ────────────────────────────────
+    ght_seq = _get(ds, (0x0024, 0x0064))
+    if ght_seq:
+        for item in ght_seq:
+            meaning = _get_str(item, "CodeMeaning")
+            if meaning:
+                ght = meaning
+                break
+
+    # ── Tags privados del PTS 925Wi (grupo impar) ────────────────────────────
+    # Muchos fabricantes almacenan MD/PSD en private tags.
+    # Logueamos todos los tags 0024 y privados para debugging.
+    if md_db is None or psd_db is None:
+        _log_vf_tags(ds)
+
+    # ── Fallback: buscar en ContentSequence (SR embebido) ────────────────────
+    content_seq = _get(ds, "ContentSequence")
+    if content_seq and (md_db is None or psd_db is None):
+        for item in content_seq:
+            concept = _get(item, "ConceptNameCodeSequence")
+            if not concept:
+                continue
+            meaning = _get_str(concept[0], "CodeMeaning").lower()
+            val = _get_float(item, "NumericValue") if hasattr(item, "NumericValue") else None
+            if val is None:
+                meas = _get(item, "MeasuredValueSequence")
+                if meas:
+                    val = _get_float(meas[0], "NumericValue")
+
+            if "mean deviation" in meaning and val is not None:
+                md_db = val
+            elif "pattern standard deviation" in meaning and val is not None:
+                psd_db = val
+            elif "visual field index" in meaning and val is not None:
+                vfi_pct = val
+
+    return md_db, psd_db, vfi_pct, ght
+
+
+def _parse_global_result_item(item: Dataset, out: dict) -> None:
+    """Parsea un item de la secuencia de resultados globales."""
+    concept = _get(item, "ConceptNameCodeSequence")
+    if not concept:
+        return
+    meaning = _get_str(concept[0], "CodeMeaning").lower()
+
+    val = None
+    meas = _get(item, "MeasuredValueSequence")
+    if meas:
+        val = _get_float(meas[0], "NumericValue")
+    if val is None:
+        val = _get_float(item, "NumericValue")
+
+    if val is not None:
+        if "mean deviation" in meaning:
+            out["md"] = val
+        elif "pattern standard deviation" in meaning or "psd" in meaning:
+            out["psd"] = val
+        elif "visual field index" in meaning or "vfi" in meaning:
+            out["vfi"] = val
+
+
+def _log_vf_tags(ds: Dataset) -> None:
+    """Loguea tags del grupo 0024 y privados para debugging del formato PTS 925Wi."""
+    vf_tags = []
+    for elem in ds:
+        if elem.tag.group == 0x0024:
+            vf_tags.append(f"  ({elem.tag.group:04x},{elem.tag.element:04x}) {elem.keyword or '?'} = {elem.value!r}")
+    if vf_tags:
+        logger.debug("Tags DICOM VF (grupo 0024):\n%s", "\n".join(vf_tags))
+    else:
+        logger.debug("Sin tags del grupo 0024 en %s", ds.get("SOPInstanceUID", "?"))
+
+
+def _extract_test_points(ds: Dataset) -> list[VisualFieldPoint]:
+    """Extrae puntos individuales del campo visual.
+
+    Busca en VisualFieldTestPointSequence (0024,0089).
+    """
+    points: list[VisualFieldPoint] = []
+
+    seq = _get(ds, (0x0024, 0x0089))
+    if not seq:
+        # Fallback: VisualFieldTestPointNormalsSequence (0024,0073)
+        seq = _get(ds, (0x0024, 0x0073))
+    if not seq:
+        return points
+
+    for item in seq:
+        x = _get_float(item, (0x0024, 0x0090))  # TestPointXCoordinate
+        y = _get_float(item, (0x0024, 0x0091))  # TestPointYCoordinate
+
+        if x is None or y is None:
+            continue
+
+        threshold = _get_float(item, (0x0024, 0x0094))  # SensitivityValue
+
+        # Deviations
+        total_dev = None
+        pattern_dev = None
+        age_dev_seq = _get(item, (0x0024, 0x0092))  # AgeCorrectedSensitivityDeviationAlgorithmSequence
+        if age_dev_seq:
+            for dev_item in age_dev_seq:
+                dev_val = _get_float(dev_item, (0x0024, 0x0095))
+                if dev_val is not None:
+                    total_dev = dev_val
+                    break
+
+        points.append(
+            VisualFieldPoint(
+                x_deg=x,
+                y_deg=y,
+                threshold_db=threshold,
+                total_dev_db=total_dev,
+                pattern_dev_db=pattern_dev,
+            )
+        )
+
+    return points
 
 
 def _run_tests() -> None:
