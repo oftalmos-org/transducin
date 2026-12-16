@@ -155,6 +155,64 @@ def disc_quality_problem(sqi, disc_marked: bool) -> str:
     return ""
 
 
+def _keratometry_radius_mm(value) -> float | None:
+    """K de MYOPI como radio (mm). Acepta radio (5–11 mm) o potencia (20–70 D, se convierte con 337.5 / D)."""
+    if value is None:
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    if 5.0 <= v <= 11.0:
+        return v
+    if 20.0 <= v <= 70.0:
+        return 337.5 / v
+    return None
+
+
+def _apply_biometry_takes(cd: OCTClinicalData, bio) -> None:
+    """Copia ACD, LT, SD, tomas válidas y pupila de ``revo_anterior.BiometrySummary`` a ``cd``.
+
+    AL y CCT siguen saliendo de MYOPI; de las tomas solo se toman sus SD (y AL/CCT si MYOPI no los trae).
+    """
+    cd.biometry_n_valid = bio.n_valid
+    cd.acd_mm, cd.acd_sd_mm = bio.acd_mm, bio.acd_sd_mm
+    cd.lens_thickness_mm, cd.lens_thickness_sd_mm = bio.lt_mm, bio.lt_sd_mm
+    cd.axial_length_sd_mm, cd.cct_sd_um = bio.al_sd_mm, bio.cct_sd_um
+    if cd.axial_length_mm is None and bio.al_mm is not None and bio.lens_found:
+        cd.axial_length_mm = bio.al_mm
+    if cd.cct_um is None and bio.cct_um is not None:
+        cd.cct_um = bio.cct_um
+    cd.pupil_mm = bio.pupil_mm  # el WTW del .opt es el valor por defecto del equipo: no se manda
+    if bio.qi is not None:
+        cd.add_note(f"CONFIRMED: QI estimado de la biometría {bio.qi} (de TOMOSQIR/TOMOSQIC; ajustado con 12 ojos)")
+        if bio.qi < 4:
+            cd.low_quality = True
+    if bio.n_valid == 0:
+        cd.low_quality = True
+        cd.add_note("CONFIRMED: biometría sin tomas válidas — el equipo no da AL, ACD, LT ni CCT promedio")
+    if not bio.lens_found:
+        cd.add_note(
+            "CONFIRMED: sin cristalino en la mayoría de las tomas (LIO o afaquia) — no se mandan ACD ni LT, ni la AL "
+            "de las tomas: el tipo de ojo no está en el .opt y el equipo corrige la AL de un pseudofáquico"
+        )
+
+    def f(v, nd=3):
+        return "—" if v is None else f"{v:.{nd}f}"
+
+    cd.add_note(
+        f"CONFIRMED: biometría por toma ({bio.n_valid} válidas de {len(bio.takes)}) — ACD {f(bio.acd_mm)}±{f(bio.acd_sd_mm)} mm, "
+        f"LT {f(bio.lt_mm)}±{f(bio.lt_sd_mm)} mm, SD AL {f(bio.al_sd_mm)} mm, SD CCT {f(bio.cct_sd_um, 1)} µm, "
+        f"SQI retina mín {f(bio.retina_sqi_min)} "
+        "(calibrado con 8 ojos fáquicos de 6 pacientes, 2026)"
+    )
+    if bio.pupil_mm is not None:
+        cd.add_note(
+            f"ASSUMED: pupila {f(bio.pupil_mm, 2)} mm — escala deducida 0.0986 mm/px; si el operador la editó en el "
+            "equipo, el valor editado no está en el .opt"
+        )
+
+
 def is_anterior_wide(params: dict) -> bool:
     """True si un escaneo ancho de pocas posiciones tiene resolución axial y ancho de segmento anterior."""
     axial = params.get("axial_um")
@@ -971,13 +1029,60 @@ def extract_from_opt(
                     cd.cct_um = float(cct) * 1000.0  # mm → µm
                     cd.add_note(f"CONFIRMED: cct_um={cd.cct_um:.1f} µm — MYOPI JSON")
                     logger.info("CCT: %.1f µm", cd.cct_um)
-                if k1 is not None:
-                    cd.k1_mm = float(k1)
-                if k2 is not None:
-                    cd.k2_mm = float(k2)
+                cd.k1_mm = _keratometry_radius_mm(k1)
+                cd.k2_mm = _keratometry_radius_mm(k2)
         except Exception as e:
             cd.add_note(f"ASSUMED: biometría no extraíble — {e}")
             logger.warning("Biometría no extraíble para %s: %s", filepath.name, e)
+
+        # Tomas S0…S9 + CEP: ACD, LT, SD y pupila (el .opt trae las tomas del ojo del archivo)
+        try:
+            from transducin import revo_anterior
+            from transducin.revo_opt_reader import parse_opt_chunks
+
+            raw_bytes = filepath.read_bytes()
+            bio = revo_anterior.extract_biometry(raw_bytes, parse_opt_chunks(raw_bytes))
+            if bio is not None:
+                _apply_biometry_takes(cd, bio)
+        except Exception as e:
+            cd.add_note(f"ASSUMED: tomas de biometría no extraíbles — {e}")
+            logger.warning("Tomas de biometría no extraíbles para %s: %s", filepath.name, e)
+    elif cd.study_type == "anterior":
+        try:
+            from transducin import revo_anterior
+            from transducin.revo_opt_reader import (
+                _extract_layer_with_fallback,
+                extract_layer,
+                parse_octparams,
+                parse_opt_chunks,
+            )
+
+            raw_bytes = filepath.read_bytes()
+            chunks = parse_opt_chunks(raw_bytes)
+            if "TOPOCOREL" in chunks:
+                params = parse_octparams(raw_bytes, chunks)
+                top = extract_layer(raw_bytes, chunks, "TOP")
+                bottom = _extract_layer_with_fallback(raw_bytes, chunks, "BOTTOM", "BM")
+                if top is not None and bottom is not None and top.shape[0] >= revo_anterior.TOPO_MERIDIANS:
+                    topo = revo_anterior.compute_topography(top, bottom, params["axial_um"], params["lateral_um"])
+                    cd.topo_km_d = topo.km_d
+                    cd.topo_kpost_d = topo.kpost_d
+                    cd.topo_cct_um = topo.cct_um
+                    cd.topo_tqf = revo_anterior.topography_tqf(raw_bytes, chunks)
+                    if cd.topo_tqf is not None and cd.topo_tqf != 1:
+                        cd.low_quality = True
+                    cd.measurement_provenance = cd.measurement_provenance or "vendor_contour_derived"
+                    cd.add_note(
+                        f"CONFIRMED: topografía {topo.n_meridians} meridianos — Km {topo.km_d} D, K post {topo.kpost_d} D, "
+                        f"CCT {topo.cct_um} µm (escala axial / {revo_anterior.TOPO_CORNEA_INDEX}); TopoTQF={cd.topo_tqf}"
+                    )
+                else:
+                    cd.add_note("ASSUMED: topografía sin contornos TOP/BOTTOM en 16 meridianos — sin medidas")
+            else:
+                cd.add_note("ASSUMED: segmento anterior sin TOPOCOREL — no es topografía, sin medidas")
+        except Exception as e:
+            cd.add_note(f"ASSUMED: topografía no extraíble — {e}")
+            logger.warning("Topografía no extraíble para %s: %s", filepath.name, e)
     elif cd.study_type not in ("macular", "rnfl", "oct", "optic_nerve", "wide_3d"):
         cd.add_note("ASSUMED: estudio no es OCT macular ni biometría — métricas no aplican")
 

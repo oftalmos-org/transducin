@@ -202,8 +202,24 @@ class OCTClinicalData:
     # Biometría (desde MYOPI JSON en archivos BMETR)
     axial_length_mm: float | None = None  # Longitud axial (mm)
     cct_um: float | None = None  # Grosor corneal central (µm)
-    k1_mm: float | None = None  # Queratometría K1 (mm)
-    k2_mm: float | None = None  # Queratometría K2 (mm)
+    k1_mm: float | None = None  # Queratometría K1: radio plano (mm). El SR lo manda como potencia (D = 337.5 / R)
+    k2_mm: float | None = None  # Queratometría K2: radio curvo (mm). El SR lo manda como potencia (D = 337.5 / R)
+    # Biometría por toma (Revo: S0…S9 + CEP); promedio y SD muestral sobre las tomas válidas
+    acd_mm: float | None = None  # Profundidad de cámara anterior (córnea anterior → cristalino), mm
+    lens_thickness_mm: float | None = None  # Espesor del cristalino (mm)
+    axial_length_sd_mm: float | None = None
+    acd_sd_mm: float | None = None
+    lens_thickness_sd_mm: float | None = None
+    cct_sd_um: float | None = None
+    biometry_n_valid: int | None = None  # tomas válidas usadas en promedios y SD
+    wtw_mm: float | None = None  # Blanco a blanco (mm). Revo: no se llena, el .opt solo trae el valor por defecto
+    pupil_mm: float | None = None  # Diámetro pupilar (misma escala deducida)
+
+    # Topografía corneal (Revo, tipo «anterior» con TOPOCOREL)
+    topo_km_d: float | None = None  # Km anterior (D), SimK 337.5/R, zona de 3 mm
+    topo_kpost_d: float | None = None  # K posterior media (D)
+    topo_cct_um: float | None = None  # Paquimetría central (µm)
+    topo_tqf: int | None = None  # TopoTQF del equipo: 1 = Ok, 2 = «!» (≠ 1 marca low_quality)
 
     # Equipo de adquisición
     device_serial: str = ""  # Número de serie del equipo (si disponible)
@@ -263,6 +279,12 @@ class OCTClinicalData:
                 self.cct_um is not None,
                 self.k1_mm is not None,
                 self.k2_mm is not None,
+                self.acd_mm is not None,
+                self.lens_thickness_mm is not None,
+                self.wtw_mm is not None,
+                self.topo_km_d is not None,
+                self.topo_kpost_d is not None,
+                self.topo_cct_um is not None,
                 # Resto de medidas de disco que el SR también escribe (ADR-034)
                 any(
                     getattr(self, f) is not None

@@ -155,8 +155,9 @@ def test_biometry_uses_real_snomed_concepts():
     found = _measurements(build_sr(cd))
     assert found["251692002"] == [23.45]
     assert math.isclose(found["422162007"][0], 0.545)
-    assert found["699664006"] == [7.82]
-    assert found["699662005"] == [7.61]
+    # K1/K2 son potencias (SNOMED «Keratometry flat/steep power»): el radio se manda en dioptrías
+    assert math.isclose(found["699664006"][0], 337.5 / 7.82, abs_tol=1e-3)
+    assert math.isclose(found["699662005"][0], 337.5 / 7.61, abs_tol=1e-3)
 
 
 def test_no_retired_code_anywhere_in_the_sr():
