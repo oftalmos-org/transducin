@@ -11,9 +11,12 @@
 #
 # Uso:
 #   from transducin.orthanc_client import resolve_study_uid
-#   uid = resolve_study_uid("http://localhost:8042", "JAHJ19870831",
+#   uid = resolve_study_uid("http://<host>:8042", "<NOEL ID>",
 #                            "20240315", fallback_uid=generate_uid(),
-#                            auth=("orthanc",""))
+#                            auth=(usuario, clave))
+#
+# El host y las credenciales viven solo en el .env (ORTHANC_HOST,
+# ORTHANC_HTTP_USER, ORTHANC_HTTP_PASS); aquí no hay valores reales por defecto.
 
 from __future__ import annotations
 

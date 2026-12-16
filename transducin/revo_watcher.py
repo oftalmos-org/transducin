@@ -48,6 +48,7 @@ from watchdog.observers import Observer
 
 load_dotenv()  # carga .env del directorio de trabajo antes de leer os.environ
 
+from transducin.alerts import send_alert, write_heartbeat
 from transducin.noel_resolver import resolve_noel_id, resolve_patient_demographics
 from transducin.opt_extractor import build_noel_index, extract_from_opt
 from transducin.orthanc_client import resolve_study_uid
@@ -72,6 +73,15 @@ SETTLE_DELAY = int(os.environ.get("REVO_SETTLE_DELAY", "2"))
 # Esperar hasta que la segmentación esté presente antes de procesar.
 SEG_WAIT_TIMEOUT = int(os.environ.get("REVO_SEG_WAIT_TIMEOUT", "180"))  # 3 min max
 SEG_POLL_INTERVAL = int(os.environ.get("REVO_SEG_POLL_INTERVAL", "5"))
+
+# Reintento automático de .opt pendientes (los que fallaron y siguen fuera de
+# processed/). No hay cola: se vuelve a escanear la carpeta vigilada.
+RETRY_INTERVAL = int(os.environ.get("REVO_RETRY_INTERVAL", "600"))  # s entre pasadas; 0 = sin reintento
+RETRY_MAX = int(os.environ.get("REVO_RETRY_MAX", "5"))  # intentos por archivo
+RETRY_MIN_AGE = int(os.environ.get("REVO_RETRY_MIN_AGE", "300"))  # s; los recientes son del handler
+# Solo se reintentan los .opt exportados desde esta fecha (YYYY-MM-DD). Vacío = todos.
+RETRY_SINCE = os.environ.get("REVO_RETRY_SINCE", "")
+HEARTBEAT_INTERVAL = 30
 
 _WATCHED_EXTS = {".opt"}
 
@@ -322,23 +332,31 @@ def process_opt(
             success = False
 
     # 4. Upload a Orthanc via REST API
+    upload_failed = False
     if do_upload:
         for dcm_p in dcm_paths:
             if dcm_p.exists():
                 ok = _upload_to_orthanc(dcm_p)
                 if not ok:
                     logger.error("  Upload imagen FALLO: %s", dcm_p.name)
+                    upload_failed = True
                     success = False
         if sr_path and sr_path.exists():
             ok = _upload_to_orthanc(sr_path)
             if not ok:
                 logger.error("  Upload SR FALLO: %s", sr_path.name)
+                upload_failed = True
                 success = False
     else:
         logger.info("  Upload omitido (do_upload=False)")
 
-    # 5. Mover .OPT a processed/
-    _move_to_processed(opt_path, cd, do_move=do_move)
+    # 5. Mover .OPT a processed/ — solo si nada falló al subir. Si un upload
+    #    falla (p. ej. 401 por clave cambiada), el .opt se queda en la carpeta
+    #    vigilada para que quede visible como pendiente y pueda reprocesarse.
+    if upload_failed:
+        logger.warning("  Upload incompleto: .opt NO movido a processed/ (queda pendiente).")
+    else:
+        _move_to_processed(opt_path, cd, do_move=do_move)
 
     status = "OK" if success else "PARCIAL"
     logger.info("  Resultado: %s -- %s", status, opt_path.name)
@@ -471,6 +489,109 @@ def process_existing(
             process_opt(f, output_dir, noel_index=noel_index, do_upload=do_upload, do_move=do_move)
         except Exception as e:
             logger.error("Error procesando %s: %s", f.name, e)
+
+
+# ── Reintento de pendientes ──────────────────────────────────────────────────
+
+
+def _retry_since_ts() -> float:
+    if not RETRY_SINCE:
+        return 0.0
+    try:
+        return datetime.strptime(RETRY_SINCE, "%Y-%m-%d").timestamp()
+    except ValueError:
+        logger.error("REVO_RETRY_SINCE no es YYYY-MM-DD: %r (se ignora)", RETRY_SINCE)
+        return 0.0
+
+
+def find_retry_candidates(
+    watch_dir: Path, attempts: dict[str, int], busy: set[str] | None = None, now: float | None = None
+) -> list[Path]:
+    """.opt pendientes que toca reintentar en esta pasada."""
+    now = time.time() if now is None else now
+    since = _retry_since_ts()
+    busy = busy or set()
+    out = []
+    for f in watch_dir.rglob("*"):
+        if f.suffix.lower() not in _WATCHED_EXTS or "processed" in f.parts:
+            continue
+        key = str(f)
+        if key in busy or attempts.get(key, 0) >= RETRY_MAX:
+            continue
+        try:
+            mtime = f.stat().st_mtime
+        except OSError:
+            continue
+        if mtime < since or now - mtime < RETRY_MIN_AGE:
+            continue
+        out.append(f)
+    return sorted(out)
+
+
+def retry_pending(
+    watch_dir: Path,
+    output_dir: Path,
+    attempts: dict[str, int],
+    noel_index: dict[str, str] | None = None,
+    do_upload: bool = True,
+    do_move: bool = True,
+    busy: set[str] | None = None,
+    now: float | None = None,
+) -> dict[str, int]:
+    """Reintenta los .opt pendientes. Devuelve conteos: ok, failed, exhausted.
+
+    `attempts` (ruta -> intentos) vive en memoria del servicio; al llegar a
+    RETRY_MAX el archivo deja de reintentarse y se avisa. Los avisos solo
+    llevan conteos, nunca nombres de archivo.
+    """
+    counts = {"ok": 0, "failed": 0, "exhausted": 0}
+    candidates = find_retry_candidates(watch_dir, attempts, busy=busy, now=now)
+    if not candidates:
+        return counts
+
+    logger.info("Reintento: %d .opt pendiente(s)", len(candidates))
+    for f in candidates:
+        key = str(f)
+        write_heartbeat("revo")  # una pasada larga no debe parecer un servicio caído
+        if busy is not None:
+            if key in busy:
+                continue
+            busy.add(key)
+        try:
+            ok = process_opt(
+                f, output_dir, noel_index=noel_index, do_upload=do_upload, do_move=do_move, wait_for_segmentation=False
+            )
+        except Exception as e:
+            logger.error("Error reintentando %s: %s", f.name, e)
+            ok = False
+        finally:
+            if busy is not None:
+                busy.discard(key)
+        if ok:
+            counts["ok"] += 1
+            attempts.pop(key, None)
+        else:
+            counts["failed"] += 1
+            attempts[key] = attempts.get(key, 0) + 1
+            if attempts[key] >= RETRY_MAX:
+                counts["exhausted"] += 1
+
+    logger.info("Reintento terminado: %(ok)d OK, %(failed)d fallidos, %(exhausted)d agotados", counts)
+    if counts["exhausted"]:
+        send_alert(
+            "revo_retry_exhausted",
+            "Revo: estudios que no se pudieron subir",
+            f"{counts['exhausted']} archivo(s) agotaron los {RETRY_MAX} reintentos "
+            "y siguen pendientes en la carpeta vigilada. Hay que revisarlos a mano.",
+        )
+    elif counts["failed"]:
+        send_alert(
+            "revo_retry_failed",
+            "Revo: fallos al subir estudios",
+            f"{counts['failed']} archivo(s) siguen pendientes tras el reintento "
+            f"({counts['ok']} recuperados). Se volverá a intentar.",
+        )
+    return counts
 
 
 # ── Watchdog handler ─────────────────────────────────────────────────────────
@@ -607,10 +728,37 @@ def main() -> None:
     observer.schedule(handler, str(watch_dir), recursive=True)
     observer.start()
     logger.info("Observador iniciado. Ctrl+C para detener.")
+    logger.info(
+        "  Reintento: cada %d s, max %d intentos, desde %s", RETRY_INTERVAL, RETRY_MAX, RETRY_SINCE or "(sin limite)"
+    )
 
+    attempts: dict[str, int] = {}
+    last_retry = time.monotonic()
+    last_beat = 0.0
     try:
         while True:
             time.sleep(1)
+            if not observer.is_alive():
+                logger.error("El observador de carpetas se detuvo; saliendo para que el servicio se reinicie.")
+                sys.exit(1)
+            mono = time.monotonic()
+            if mono - last_beat >= HEARTBEAT_INTERVAL:
+                write_heartbeat("revo")
+                last_beat = mono
+            if RETRY_INTERVAL > 0 and do_upload and mono - last_retry >= RETRY_INTERVAL:
+                try:
+                    retry_pending(
+                        watch_dir,
+                        output_dir,
+                        attempts,
+                        noel_index=noel_idx,
+                        do_upload=do_upload,
+                        do_move=do_move,
+                        busy=handler._processing,
+                    )
+                except Exception as e:
+                    logger.error("Error en la pasada de reintento: %s", e)
+                last_retry = time.monotonic()
     except KeyboardInterrupt:
         logger.info("Deteniendo watcher Revo...")
         observer.stop()

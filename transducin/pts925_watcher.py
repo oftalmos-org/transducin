@@ -47,8 +47,12 @@ from typing import Optional
 from urllib.request import Request, urlopen
 
 import pydicom
+from dotenv import load_dotenv
 from pydicom.dataset import Dataset
 
+load_dotenv()  # carga .env del directorio de trabajo antes de leer os.environ
+
+from transducin.alerts import send_alert, write_heartbeat
 from transducin.dicom_config import MANUFACTURER, SOP_PERIMETRY
 from transducin.pts925_extractor import extract_from_dicom
 from transducin.vf_sr_builder import build_vf_sr
@@ -63,6 +67,23 @@ ORTHANC_HTTP_USER = os.environ.get("ORTHANC_HTTP_USER", "orthanc")
 ORTHANC_HTTP_PASS = os.environ.get("ORTHANC_HTTP_PASS", "")
 
 POLL_INTERVAL = int(os.environ.get("PTS_POLL_INTERVAL_SECONDS", "300"))
+# Sondeos seguidos con error de red antes de avisar
+ALERT_AFTER_FAILED_POLLS = int(os.environ.get("PTS_ALERT_AFTER_FAILED_POLLS", "5"))
+
+# Intentos por serie OPV antes de dejar de insistir (en memoria; se reinicia
+# con el servicio). Evita reintentar cada sondeo una serie que no se puede leer.
+MAX_SERIES_ATTEMPTS = int(os.environ.get("PTS_MAX_SERIES_ATTEMPTS", "3"))
+_series_failures: dict[str, int] = {}
+
+# Contador de errores de red contra Orthanc (lo usa run_loop para avisar)
+_net_errors = 0
+
+
+def _note_net_error() -> None:
+    global _net_errors
+    _net_errors += 1
+
+
 SR_OUTPUT_DIR = os.environ.get("PTS_SR_OUTPUT_DIR", "")  # vacío = no guardar copia local
 LOG_DIR = Path(os.environ.get("PTS925_LOG_DIR", "logs"))
 
@@ -99,6 +120,7 @@ def _post_json(url: str, payload: dict, timeout: int = CONNECT_TIMEOUT) -> list 
             return json.loads(resp.read())
     except Exception as e:
         logger.error("POST %s fallo: %s", url, e)
+        _note_net_error()
         return None
 
 
@@ -110,6 +132,7 @@ def _get_json(url: str, timeout: int = CONNECT_TIMEOUT) -> dict | list | None:
             return json.loads(resp.read())
     except Exception as e:
         logger.error("GET %s fallo: %s", url, e)
+        _note_net_error()
         return None
 
 
@@ -122,6 +145,7 @@ def _get_bytes(url: str, timeout: int = 30) -> bytes | None:
             return resp.read()
     except Exception as e:
         logger.error("GET bytes %s fallo: %s", url, e)
+        _note_net_error()
         return None
 
 
@@ -144,6 +168,7 @@ def _upload_dicom(dcm_bytes: bytes) -> str | None:
                 return oid
     except Exception as e:
         logger.error("  Upload SR fallo: %s", e)
+        _note_net_error()
         return None
 
 
@@ -502,15 +527,33 @@ def poll_once() -> int:
         logger.info("No hay OPV sin SR pareado.")
         return 0
 
-    logger.info("Encontrados %d serie(s) OPV sin SR.", len(unpaired))
+    # Series que ya fallaron MAX_SERIES_ATTEMPTS veces: no insistir en cada sondeo.
+    pending = [e for e in unpaired if _series_failures.get(e.get("orthanc_series_id"), 0) < MAX_SERIES_ATTEMPTS]
+    skipped = len(unpaired) - len(pending)
+    if not pending:
+        logger.debug("%d serie(s) OPV sin SR ya descartadas tras fallar.", skipped)
+        return 0
+
+    logger.info("Encontrados %d serie(s) OPV sin SR (%d descartadas por fallos previos).", len(pending), skipped)
+    unpaired = pending
     generated = 0
     for entry in unpaired:
+        sid = entry.get("orthanc_series_id")
+        net_before = _net_errors
+        ok = False
         try:
             ok = process_unpaired_opv(entry)
             if ok:
                 generated += 1
         except Exception as e:
             logger.error("Error procesando OPV %s: %s", entry.get("patient_id", "?"), e)
+        if ok:
+            _series_failures.pop(sid, None)
+        elif _net_errors == net_before:
+            # Fallo de contenido (no de red): contar para dejar de insistir.
+            _series_failures[sid] = _series_failures.get(sid, 0) + 1
+            if _series_failures[sid] >= MAX_SERIES_ATTEMPTS:
+                logger.warning("Serie OPV descartada tras %d intentos sin poder generar su SR.", MAX_SERIES_ATTEMPTS)
 
     logger.info("Pasada completa: %d SR(s) generados de %d OPV.", generated, len(unpaired))
     return generated
@@ -519,12 +562,31 @@ def poll_once() -> int:
 def run_loop(interval: int) -> None:
     """Ejecuta el polling en loop con el intervalo dado (segundos)."""
     logger.info("Iniciando loop de polling (intervalo=%d s)", interval)
+    failed_polls = 0
     while True:
-        try:
-            poll_once()
-        except Exception as e:
-            logger.error("Error en ciclo de polling: %s", e)
+        failed_polls = _poll_and_watch(failed_polls)
         time.sleep(interval)
+
+
+def _poll_and_watch(failed_polls: int) -> int:
+    """Una pasada con latido y aviso. Devuelve los sondeos fallidos seguidos."""
+    write_heartbeat("pts925")
+    before = _net_errors
+    try:
+        poll_once()
+    except Exception as e:
+        logger.error("Error en ciclo de polling: %s", e)
+        _note_net_error()
+    if _net_errors == before:
+        return 0
+    failed_polls += 1
+    if failed_polls >= ALERT_AFTER_FAILED_POLLS:
+        send_alert(
+            "pts_orthanc",
+            "El watcher del PTS no llega a Orthanc",
+            f"{failed_polls} sondeos seguidos con error de conexión. Los campos visuales no están generando su SR.",
+        )
+    return failed_polls
 
 
 # ── Logging ──────────────────────────────────────────────────────────────────

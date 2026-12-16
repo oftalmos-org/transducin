@@ -61,6 +61,15 @@ LOG_DIR.mkdir(exist_ok=True)
 _TS = datetime.now().strftime("%Y%m%d_%H%M%S")
 _LOG_FILE = LOG_DIR / f"reprocess_full_{_TS}.log"
 
+# Survive raw-byte garbage in DICOM strings (corrupted PatientName etc.) when
+# stdout is cp1252 on Windows: switch to utf-8 + replace, so neither prints
+# nor logger warnings can ever raise UnicodeEncodeError mid-run.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 _root = logging.getLogger()
 _root.handlers.clear()
 _root.setLevel(logging.INFO)
