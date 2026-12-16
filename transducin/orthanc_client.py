@@ -16,7 +16,7 @@
 #                            auth=(usuario, clave))
 #
 # El host y las credenciales viven solo en el .env (ORTHANC_HOST,
-# ORTHANC_HTTP_USER, ORTHANC_HTTP_PASS); aquí no hay valores reales por defecto.
+# ORTHANC_HTTP_USER, ORTHANC_HTTP_PASS); por defecto localhost y usuario «orthanc», sin clave.
 
 from __future__ import annotations
 
@@ -31,9 +31,9 @@ logger = logging.getLogger("transducin.orthanc")
 
 # ── Configuración por defecto (override via env o parámetros) ─────────────────
 
-ORTHANC_HTTP_HOST = os.environ.get("ORTHANC_HTTP_HOST", os.environ.get("ORTHANC_HOST", "127.0.0.1"))
+ORTHANC_HTTP_HOST = os.environ.get("ORTHANC_HTTP_HOST", os.environ.get("ORTHANC_HOST", "localhost"))
 ORTHANC_HTTP_PORT = int(os.environ.get("ORTHANC_HTTP_PORT", "8042"))
-ORTHANC_HTTP_USER = os.environ.get("ORTHANC_HTTP_USER", "")
+ORTHANC_HTTP_USER = os.environ.get("ORTHANC_HTTP_USER", "orthanc")
 ORTHANC_HTTP_PASS = os.environ.get("ORTHANC_HTTP_PASS", "")
 
 CONNECT_TIMEOUT = 5  # segundos — no bloquear el pipeline si Orthanc no responde
