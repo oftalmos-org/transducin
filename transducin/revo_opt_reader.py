@@ -791,7 +791,7 @@ def compute_peripapillary_rnfl(
     Returns:
         RNFLSectors con global_avg, superior, inferior, nasal, temporal en µm, o None.
     """
-    from transducin.clinical_data import RNFLSectors
+    from transducin.clinical_data import TSNIT_STEP_DEG, RNFLSectors
 
     if nfl is None or top is None or nfl.shape != top.shape:
         return None
@@ -837,12 +837,36 @@ def compute_peripapillary_rnfl(
     if g is None:
         return None
 
+    def _wrap(a: float) -> float:
+        return (a + 180.0) % 360.0 - 180.0
+
+    def _centered(center_deg: float, half_width: float) -> float | None:
+        return _sector(_wrap(center_deg - half_width), _wrap(center_deg + half_width))
+
+    # Horas de reloj como en la foto de fondo: ángulo de imagen φ (0 = derecha, 90 = arriba).
+    # En OD la derecha de la imagen es nasal (φ = 180 − θ); en OS es temporal (φ = θ).
+    clock: list[float | None] = []
+    for hour in range(1, 13):
+        phi = 90.0 - 30.0 * (hour % 12)
+        theta = 180.0 - phi if right_eye else phi
+        clock.append(_centered(theta, 15.0))
+
+    step = TSNIT_STEP_DEG
+    tsnit = [_centered(float(k * step), step / 2.0) for k in range(360 // step)]
+    present = [v for v in tsnit if v is not None]
+    profile_sd = float(np.std(present)) if len(present) == len(tsnit) else None
+
     return RNFLSectors(
         global_avg=g,
         superior=_sector(45.0, 135.0),
         inferior=_sector(-135.0, -45.0),
         nasal=_sector(135.0, -135.0),  # wraps through ±180°
         temporal=_sector(-45.0, 45.0),
+        hemi_superior=_sector(0.0, 180.0),
+        hemi_inferior=_sector(-180.0, 0.0),
+        clock_hours=clock,
+        tsnit=tsnit,
+        profile_sd=profile_sd,
     )
 
 
