@@ -262,6 +262,7 @@ from transducin.dicom_config import (
     SOP_OPT,
 )
 from transducin.noel_id import dob_from_noel
+from transducin.source_ref import source_ref
 
 logger = logging.getLogger(__name__)
 
@@ -1816,7 +1817,7 @@ def build_dicom_oct(
     # Tag privado de trazabilidad Transducin
     if source_file:
         ds.add_new((0x0009, 0x0010), "LO", MANUFACTURER)
-        ds.add_new((0x0009, 0x1010), "LO", str(Path(source_file).name)[:64])
+        ds.add_new((0x0009, 0x1010), "LO", source_ref(source_file))
 
     # ── Tags de resolución espacial (estándar OphthalmicTomography) ───────────
     if params_oct:
@@ -2002,7 +2003,7 @@ def build_dicom_enface(
 
     if source_file:
         file_meta.SourceApplicationEntityTitle = "TRANSDUCIN"
-        ds.ImageComments = f"Source: {source_file} [{image_type}]"
+        ds.ImageComments = f"Source: {source_ref(source_file)} [{image_type}]"
 
     ds.PixelData = image.tobytes()
     return ds

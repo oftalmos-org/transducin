@@ -103,6 +103,7 @@ from transducin.dicom_config import (
     SOP_OPT,
 )
 from transducin.noel_id import dob_from_noel, is_valid_noel
+from transducin.source_ref import source_ref
 
 logger = logging.getLogger(__name__)
 
@@ -976,7 +977,7 @@ def build_sr(
     # Trazabilidad Transducin (private tags 0009,xx)
     sr.add_new((0x0009, 0x0010), "LO", MANUFACTURER)
     sr.add_new((0x0009, 0x1001), "CS", data.extraction_confidence.upper())
-    sr.add_new((0x0009, 0x1002), "LO", Path(data.source_file).name[:64])
+    sr.add_new((0x0009, 0x1002), "LO", source_ref(data.source_file))
     sr.add_new((0x0009, 0x1003), "LO", f"Transducin/{_TRANSDUCIN_VERSION}")
 
     if output_path:
