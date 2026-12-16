@@ -235,7 +235,15 @@ def extract_from_dicom(dcm_path: str | Path) -> VisualFieldData | None:
         raise FileNotFoundError(f"Archivo no encontrado: {dcm_path}")
 
     ds = pydicom.dcmread(str(dcm_path), stop_before_pixels=False)
+    return extract_from_dataset(ds, source=dcm_path.name)
 
+
+def extract_from_dataset(ds: pydicom.Dataset, source: str = "") -> VisualFieldData | None:
+    """Como :func:`extract_from_dicom`, pero desde un Dataset ya cargado (p. ej. bajado de Orthanc).
+
+    Raises:
+        ValueError: si el DICOM no es del PTS 925Wi.
+    """
     if not is_pts925_dicom(ds):
         raise ValueError(
             f"El DICOM no corresponde al PTS 925Wi "
@@ -245,13 +253,13 @@ def extract_from_dicom(dcm_path: str | Path) -> VisualFieldData | None:
         )
 
     if not has_embedded_pdf(ds):
-        logger.debug("pts925: %s es imagen JPEG, no PDF — sin datos estructurados", dcm_path.name)
+        logger.debug("pts925: %s es imagen JPEG, no PDF — sin datos estructurados", source)
         return None
 
     pdf_bytes = bytes(ds.EncapsulatedDocument)
-    logger.info("pts925: extrayendo PDF embebido de %s (%d bytes)", dcm_path.name, len(pdf_bytes))
+    logger.info("pts925: extrayendo PDF embebido de %s (%d bytes)", source, len(pdf_bytes))
 
-    vf = _parse_vf_pdf(pdf_bytes, source_file=str(dcm_path))
+    vf = _parse_vf_pdf(pdf_bytes, source_file=source)
     if vf is None:
         return None
 
