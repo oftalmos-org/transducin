@@ -89,7 +89,7 @@ def find_topography_for_biometry(
         con.close()
     best = None
     for ms, path, location in sorted(rows, key=lambda r: abs(r[0] - t)):
-        folder = Path(location or db.parent) / str(path or "").strip("\\/")
+        folder = Path(str(location).rstrip("\\/") if location else db.parent) / str(path or "").strip("\\/")
         if (folder / "analysis.dat").exists():
             best = NativeExam(folder, dt.datetime.fromtimestamp(ms / 1000))
             break
