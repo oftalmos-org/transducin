@@ -395,8 +395,14 @@ def _algo_id(vendor: str = "optopol_revo", source_file: str = "") -> hd_sr.Algor
             params = ["Cirrus HD-OCT PDF export OCR (pdfplumber/PyMuPDF)"]
         else:
             params = ["Cirrus HD-OCT private tags (0073,xxxx) — EX.DCM"]
-    else:
+    elif vendor == "heidelberg_spectralis":
+        params = ["Heidelberg Spectralis E2E layer contours (Transducin measurement)"]
+    elif vendor == "topcon_dri_oct":
+        params = ["Topcon DRI OCT FDA layer contours (Transducin measurement)"]
+    elif vendor == "optopol_revo":
         params = ["Revo FC130 internal segmentation (NFL/BM/GCL/INL/TOP layers)"]
+    else:
+        params = [f"Transducin measurement ({vendor or 'unknown device'})"]
     return hd_sr.AlgorithmIdentification(
         name="Transducin",
         version=_TRANSDUCIN_VERSION,
