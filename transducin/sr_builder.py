@@ -127,6 +127,22 @@ _RNFL_SUPERIOR_CODE = hd_sr.CodedConcept("131266", "DCM", "RNFL superior sector 
 _RNFL_TEMPORAL_CODE = hd_sr.CodedConcept("131267", "DCM", "RNFL temporal sector thickness")
 _RNFL_NASAL_CODE = hd_sr.CodedConcept("131268", "DCM", "RNFL nasal sector thickness")
 
+# ── RNFL peripapilar detallado (privado 99OFTALMOS; sin código DCM equivalente) ──
+# Hemisferios, 12 horas de reloj (vistas como en la foto de fondo: 12 = superior; en OD las 3
+# son nasal y en OS las 3 son temporal), desviación estándar y perfil TSNIT por ángulo
+# anatómico (0 = temporal, 90 = superior, 180 = nasal, 270 = inferior).
+_RNFL_HEMI_SUP_CODE = hd_sr.CodedConcept("RNFLHEMSUP", PRIVATE_SCHEME, "RNFL superior hemisphere thickness")
+_RNFL_HEMI_INF_CODE = hd_sr.CodedConcept("RNFLHEMINF", PRIVATE_SCHEME, "RNFL inferior hemisphere thickness")
+_RNFL_SD_CODE = hd_sr.CodedConcept("RNFLSD", PRIVATE_SCHEME, "RNFL ring profile standard deviation")
+_RNFL_CLOCK_CODES = [
+    hd_sr.CodedConcept(f"RNFLCLK{h:02d}", PRIVATE_SCHEME, f"RNFL clock hour {h} thickness") for h in range(1, 13)
+]
+
+
+def _rnfl_tsnit_code(angle_deg: int) -> hd_sr.CodedConcept:
+    return hd_sr.CodedConcept(f"RNFLTSNIT{angle_deg:03d}", PRIVATE_SCHEME, f"RNFL ring thickness at {angle_deg} deg")
+
+
 # ── mRNFL macular (privado 99OFTALMOS) ───────────────────────────────────────
 # Los DCM 131264-131268 son RNFL peripapilar; la capa de fibras de un cubo macular es otra
 # magnitud y lleva código propio.
@@ -164,6 +180,79 @@ _GCLIPL_TEMPORAL_CODE = hd_sr.CodedConcept("MGCIPLTEMP", PRIVATE_SCHEME, "mGCIPL
 # promedio de sector (cirrus_pdf_extractor._extract_ganglion lo guarda en global_avg). Son dos
 # magnitudes distintas: con vendor zeiss_cirrus ese valor sale como MGCIPLMIN, no MGCIPLAVG.
 _GCLIPL_MIN_CODE = hd_sr.CodedConcept("MGCIPLMIN", PRIVATE_SCHEME, "mGCIPL minimum thickness (fovea)")
+
+# ── Revo: otras capas en la rejilla ETDRS y mínimo/máximo por sector (privado 99OFTALMOS) ───────────────
+# Código = prefijo + sector (C, S1, N1, I1, T1, S2, N2, I2, T2); mínimo y máximo = prefijo + MIN/MAX + sector.
+# RET = retina completa (los promedios usan LOINC 57109-1…57117-4), IRET = interna, ORET = externa, EZRPE = MZ/EZ-EPR.
+_LAYER_GRIDS = {
+    "inner_retina_grid": ("IRET", "Inner retina"),
+    "outer_retina_grid": ("ORET", "Outer retina"),
+    "ezrpe_grid": ("EZRPE", "MZ/EZ-RPE"),
+}
+_ETDRS_NAMES = {
+    "C": "central",
+    "S1": "inner superior",
+    "N1": "inner nasal",
+    "I1": "inner inferior",
+    "T1": "inner temporal",
+    "S2": "outer superior",
+    "N2": "outer nasal",
+    "I2": "outer inferior",
+    "T2": "outer temporal",
+}
+
+
+def _layer_grid_measurements(grid, prefix: str, meaning: str, lat: str, with_mean: bool) -> list:
+    out = []
+    for key, name in _ETDRS_NAMES.items():
+        site = [_finding_site(_SITE_FOVEA if key == "C" else _SITE_RETINA, lat)]
+        value = getattr(grid, key, None)
+        if with_mean and value is not None:
+            code = hd_sr.CodedConcept(f"{prefix}{key}", PRIVATE_SCHEME, f"{meaning} {name} subfield thickness")
+            out.append(_measurement(code, round(value, 1), _UM, f"{prefix}-{key}", site))
+        for kind, values in (("MIN", grid.minimum), ("MAX", grid.maximum)):
+            if values and values.get(key) is not None:
+                code = hd_sr.CodedConcept(
+                    f"{prefix}{kind}{key}", PRIVATE_SCHEME, f"{meaning} {name} subfield {kind.lower()}imum"
+                )
+                out.append(_measurement(code, round(values[key], 1), _UM, f"{prefix}-{kind}-{key}", site))
+    return out
+
+
+# ── Vista «Ganglionar» del Revo (privado 99OFTALMOS): anillo elíptico 0.5×0.6–2.0×2.4 mm ─────────
+# Promedio (…AVG), mínimo (…MIN, percentil 1 del anillo) y 6 sectores de 60°: S, SN, IN, I, IT, ST.
+# Capas: mRNFL = NFL (ILM a NFL/GCL), mGCIPL = GCL+IPL (NFL/GCL a IPL/INL), GCC = NFL+GCL+IPL.
+_GANGLION_PREFIX = {
+    "mrnfl_grid": ("MRNFL", "Macular RNFL"),
+    "gcipl_grid": ("MGCIPL", "mGCIPL"),
+    "gcc_grid": ("MGCC", "Macular GCC"),
+}
+_GANGLION_SECTOR_NAMES = {
+    "S": "superior",
+    "SN": "superonasal",
+    "IN": "inferonasal",
+    "I": "inferior",
+    "IT": "inferotemporal",
+    "ST": "superotemporal",
+}
+
+
+def _ganglion_codes(attr: str) -> list[tuple[str, hd_sr.CodedConcept]]:
+    prefix, meaning = _GANGLION_PREFIX[attr]
+    codes = [
+        ("average", hd_sr.CodedConcept(f"{prefix}AVG", PRIVATE_SCHEME, f"{meaning} average thickness")),
+        ("minimum", hd_sr.CodedConcept(f"{prefix}MIN", PRIVATE_SCHEME, f"{meaning} minimum thickness")),
+    ]
+    for key, name in _GANGLION_SECTOR_NAMES.items():
+        codes.append((key, hd_sr.CodedConcept(f"{prefix}G{key}", PRIVATE_SCHEME, f"{meaning} {name} sector thickness")))
+    codes.append(
+        ("hemi_superior", hd_sr.CodedConcept(f"{prefix}HEMS", PRIVATE_SCHEME, f"{meaning} superior hemisphere"))
+    )
+    codes.append(
+        ("hemi_inferior", hd_sr.CodedConcept(f"{prefix}HEMI", PRIVATE_SCHEME, f"{meaning} inferior hemisphere"))
+    )
+    return codes
+
 
 # ── Biometría (SNOMED-CT) ─────────────────────────────────────────────────────
 _AL_CODE = hd_sr.CodedConcept("251692002", "SCT", "Ocular axial length")
@@ -398,6 +487,32 @@ def _build_macular_group(
                     )
                 )
 
+    # Revo: mínimo y máximo de la retina completa, y las otras capas
+    if data.etdrs_grid is not None:
+        measurements.extend(_layer_grid_measurements(data.etdrs_grid, "RET", "Retina", lat, with_mean=False))
+    for attr, (prefix, meaning) in _LAYER_GRIDS.items():
+        grid = getattr(data, attr, None)
+        if grid is not None and grid.has_data():
+            measurements.extend(_layer_grid_measurements(grid, prefix, meaning, lat, with_mean=True))
+
+    # Revo, vista «Ganglionar»
+    for attr in _GANGLION_PREFIX:
+        grid = getattr(data, attr, None)
+        if grid is None or not grid.has_data():
+            continue
+        for key, code in _ganglion_codes(attr):
+            val = getattr(grid, key, None)
+            if val is not None:
+                measurements.append(
+                    _measurement(
+                        code,
+                        round(val, 1),
+                        _UM,
+                        f"{_GANGLION_PREFIX[attr][0]}-{key}",
+                        finding_sites=[_finding_site(_SITE_RETINA, lat)],
+                    )
+                )
+
     # SQI promedio del cubo (indicador de calidad de adquisición)
     qualitative_evals: list[hd_sr.QualitativeEvaluation] = []
     if data.sqi_mean is not None and data.sqi_mean > 0:  # 0.0 es «sin dato», no una calidad medida
@@ -452,6 +567,30 @@ def _build_peripapillary_group(
                         f"pRNFL-{label}",
                         finding_sites=[_finding_site(_SITE_OPTIC_HEAD, lat, mod)],
                     )
+                )
+
+    # Detalle del anillo (solo cuando el equipo da el cubo y se calcula el perfil)
+    if data.rnfl is not None and data.study_type in ("optic_nerve", "wide_3d"):
+        site = [_finding_site(_SITE_OPTIC_HEAD, lat)]
+        for value, code, label in (
+            (data.rnfl.hemi_superior, _RNFL_HEMI_SUP_CODE, "pRNFL-hemi-superior"),
+            (data.rnfl.hemi_inferior, _RNFL_HEMI_INF_CODE, "pRNFL-hemi-inferior"),
+            (data.rnfl.profile_sd, _RNFL_SD_CODE, "pRNFL-profile-SD"),
+        ):
+            if value is not None:
+                measurements.append(_measurement(code, round(value, 1), _UM, label, finding_sites=site))
+        for hour, value in enumerate(data.rnfl.clock_hours or [], start=1):
+            if value is not None:
+                measurements.append(
+                    _measurement(_RNFL_CLOCK_CODES[hour - 1], round(value, 1), _UM, f"pRNFL-clock-{hour}", site)
+                )
+        tsnit = data.rnfl.tsnit or []
+        step = 360 // len(tsnit) if tsnit else 0
+        for i, value in enumerate(tsnit):
+            if value is not None:
+                angle = i * step
+                measurements.append(
+                    _measurement(_rnfl_tsnit_code(angle), round(value, 1), _UM, f"pRNFL-TSNIT-{angle:03d}", site)
                 )
 
     # C/D ratio — en Revo (cup_method definido) es la razón de áreas copa/disco (ADR-034)
@@ -528,6 +667,12 @@ def _build_peripapillary_group(
 
     if not measurements:
         return None
+
+    # SQI del cubo, también en el grupo de disco (antes solo iba en el macular)
+    if data.sqi_mean is not None and data.sqi_mean > 0 and data.study_type in ("optic_nerve", "wide_3d"):
+        measurements.append(
+            _measurement(_SQI_CODE, round(data.sqi_mean, 4), _RATIO, "SQI-mean", [_finding_site(_SITE_EYE, lat)])
+        )
 
     # Calidad subóptima (QI NG): el visor no debe usar estas medidas en la progresión
     poor = data.low_quality or (data.sqi_mean is not None and 0 < data.sqi_mean < _SQI_WARN_THRESHOLD)
