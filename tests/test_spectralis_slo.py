@@ -64,3 +64,21 @@ def test_no_fundus_means_no_slo_but_oct_still_tagged(tmp_path):
     by_mod = _read(files)
     assert "OP" not in by_mod
     assert TAG_ACQUISITION in by_mod["OPT"][0]
+
+
+def test_disc_sr_references_the_optic_nerve_volume(tmp_path):
+    from pydicom.dataset import Dataset
+
+    from transducin.sr_reference import pick_reference
+
+    paths = []
+    for name, proto, frames in (("mac", "macular", 61), ("onh", "optic_nerve", 27)):
+        ds = Dataset()
+        ds.Modality, ds.Laterality, ds.ProtocolName, ds.NumberOfFrames, ds.SOPInstanceUID = "OPT", "R", proto, frames, name
+        ds.file_meta = pydicom.dataset.FileMetaDataset()
+        ds.file_meta.TransferSyntaxUID = pydicom.uid.ExplicitVRLittleEndian
+        p = tmp_path / f"{name}.dcm"
+        ds.save_as(str(p), enforce_file_format=True)
+        paths.append(p)
+    assert pick_reference(paths, "R", "rnfl_circle").SOPInstanceUID == "onh"
+    assert pick_reference(paths, "R", "macular").SOPInstanceUID == "mac"
