@@ -75,7 +75,10 @@ def test_disc_sr_references_the_optic_nerve_volume(tmp_path):
     for name, proto, frames in (("mac", "macular", 61), ("onh", "optic_nerve", 27)):
         ds = Dataset()
         ds.Modality, ds.Laterality, ds.ProtocolName, ds.NumberOfFrames, ds.SOPInstanceUID = "OPT", "R", proto, frames, name
+        ds.SOPClassUID = "1.2.840.10008.5.1.4.1.1.77.1.5.4"
         ds.file_meta = pydicom.dataset.FileMetaDataset()
+        ds.file_meta.MediaStorageSOPClassUID = ds.SOPClassUID
+        ds.file_meta.MediaStorageSOPInstanceUID = "1.2.3." + str(frames)
         ds.file_meta.TransferSyntaxUID = pydicom.uid.ExplicitVRLittleEndian
         p = tmp_path / f"{name}.dcm"
         ds.save_as(str(p), enforce_file_format=True)
