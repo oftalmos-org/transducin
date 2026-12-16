@@ -714,15 +714,6 @@ def _build_biometry_group(
     # 699664006 / 699662005 son potencias: el radio (mm) se manda en dioptrías, D = 337.5 / R
     add(_K1_CODE, _radius_to_diopters(data.k1_mm), _DIOPTER, "K1 flat power")
     add(_K2_CODE, _radius_to_diopters(data.k2_mm), _DIOPTER, "K2 steep power")
-    if data.bio_topo_source:
-        # K de la topografía del mismo ojo: Km y eje siempre; Kf/Ks sólo con TRANSDUCIN_BIO_TOPO_KFKS=1
-        # y si el MYOPI no trajo las suyas. La topografía de origen va en el identificador del grupo.
-        if _BIO_TOPO_KFKS and data.k1_mm is None and data.k2_mm is None:
-            add(_K1_CODE, data.bio_topo_kf_d, _DIOPTER, "K1 flat power (topography)")
-            add(_K2_CODE, data.bio_topo_ks_d, _DIOPTER, "K2 steep power (topography)")
-        add(_TOPO_KM_CODE, data.bio_topo_km_d, _DIOPTER, "Km anterior (topography)")
-        add(_KFLAT_AXIS_CODE, data.bio_topo_axis_deg, _DEGREE, "K flat axis (topography)")
-        add(_KTOPO_DAYS_CODE, None if data.bio_topo_days is None else float(data.bio_topo_days), _DAY, "Topography gap")
     add(_ACD_CODE, data.acd_mm, _MM, "ACD")
     add(_LT_CODE, data.lens_thickness_mm, _MM, "Lens thickness")
     add(_WTW_CODE, data.wtw_mm, _MM, "WTW")
@@ -742,9 +733,46 @@ def _build_biometry_group(
         qualitative = [hd_sr.QualitativeEvaluation(name=_SQI_QUALITY_NAME, value=_SQI_QUALITY_CODE)]
 
     return hd_sr.MeasurementsAndQualitativeEvaluations(
+        tracking_identifier=_make_tracking(f"Transducin-biometry-{lat}-{data.study_date}"),
+        finding_sites=site,
+        measurements=measurements,
+        qualitative_evaluations=qualitative,
+    )
+
+
+def _build_biometry_k_group(
+    data: OCTClinicalData,
+) -> hd_sr.MeasurementsAndQualitativeEvaluations | None:
+    """K de la biometría tomada de la topografía del mismo ojo y día, en su propio grupo.
+
+    Km y eje siempre; Kf/Ks sólo con TRANSDUCIN_BIO_TOPO_KFKS=1 y si el MYOPI no trajo las suyas. El identificador
+    termina en ``-Ktopo-<adquisición de la topografía>``. TopoTQF ≠ 1 o ausente: 111069 en este grupo (no en el de
+    AL/ACD/LT, que no dependen de la topografía).
+    """
+    if not data.bio_topo_source or data.study_type != "biometry":
+        return None
+    lat = data.laterality or "R"
+    site = [_finding_site(_SITE_EYE, lat)]
+    measurements: list[hd_sr.Measurement] = []
+
+    def add(code: hd_sr.CodedConcept, value: float | None, unit: hd_sr.CodedConcept, label: str) -> None:
+        if value is not None and math.isfinite(value):
+            measurements.append(_measurement(code, round(float(value), 4), unit, label, finding_sites=site))
+
+    if _BIO_TOPO_KFKS and data.k1_mm is None and data.k2_mm is None:
+        add(_K1_CODE, data.bio_topo_kf_d, _DIOPTER, "K1 flat power (topography)")
+        add(_K2_CODE, data.bio_topo_ks_d, _DIOPTER, "K2 steep power (topography)")
+    add(_TOPO_KM_CODE, data.bio_topo_km_d, _DIOPTER, "Km anterior (topography)")
+    add(_KFLAT_AXIS_CODE, data.bio_topo_axis_deg, _DEGREE, "K flat axis (topography)")
+    add(_KTOPO_DAYS_CODE, None if data.bio_topo_days is None else float(data.bio_topo_days), _DAY, "Topography gap")
+    if not measurements:
+        return None
+    qualitative = None
+    if data.bio_topo_tqf != 1:
+        qualitative = [hd_sr.QualitativeEvaluation(name=_SQI_QUALITY_NAME, value=_SQI_QUALITY_CODE)]
+    return hd_sr.MeasurementsAndQualitativeEvaluations(
         tracking_identifier=_make_tracking(
-            f"Transducin-biometry-{lat}-{data.study_date}"
-            + (f"-Ktopo-{data.bio_topo_source}" if data.bio_topo_source else "")
+            f"Transducin-biometry-K-{lat}-{data.study_date}-Ktopo-{data.bio_topo_source}"
         ),
         finding_sites=site,
         measurements=measurements,
@@ -881,6 +909,10 @@ def build_sr(
     biometry_group = _build_biometry_group(data)
     if biometry_group is not None:
         groups.append(biometry_group)
+
+    biometry_k_group = _build_biometry_k_group(data)
+    if biometry_k_group is not None:
+        groups.append(biometry_k_group)
 
     topography_group = _build_topography_group(data)
     if topography_group is not None:

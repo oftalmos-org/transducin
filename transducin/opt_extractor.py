@@ -221,18 +221,32 @@ def find_topography_for_biometry(filepath: Path, cd: OCTClinicalData) -> tuple[P
     return None
 
 
+# Cilindro mayor que esto en la topografía = medida rota (contorno mal segmentado): la K no se manda.
+BIO_TOPO_MAX_CYL_D = 8.0
+
+
 def _apply_topography_keratometry(cd: OCTClinicalData, filepath: Path) -> None:
-    """Llena ``bio_topo_*`` con la queratometría de la topografía del mismo ojo y día."""
-    from transducin import revo_anterior
+    """Llena ``bio_topo_*`` con la queratometría de la topografía del mismo ojo y día.
+
+    Primero la busca en la base del Revo (``SOCT.db``) y en la carpeta nativa del examen; si no, entre los ``.opt``
+    exportados junto a la biometría. TopoTQF ≠ 1 o ausente: la K va con calidad subóptima en el SR.
+    """
+    from transducin import revo_anterior, revo_native
     from transducin.revo_opt_reader import extract_layer, parse_octparams, parse_opt_chunks
 
-    found = find_topography_for_biometry(filepath, cd)
-    if not found:
-        cd.add_note("ASSUMED: biometría sin topografía del mismo ojo y día — sin K")
-        return
-    topo_path, stamp = found
-    raw = topo_path.read_bytes()
+    native = revo_native.find_topography_for_biometry(cd.study_date, cd.study_time, cd.laterality)
+    if native is not None:
+        raw, stamp, origin = native.read_blob(), native.stamp, "carpeta nativa del Revo"
+    else:
+        found = find_topography_for_biometry(filepath, cd)
+        if not found:
+            cd.add_note("ASSUMED: biometría sin topografía del mismo ojo y día — sin K")
+            return
+        raw, stamp, origin = found[0].read_bytes(), found[1], ".opt exportado"
     chunks = parse_opt_chunks(raw)
+    if "TOPOCOREL" not in chunks:
+        cd.add_note(f"ASSUMED: el examen {stamp} no es una topografía — sin K")
+        return
     params = parse_octparams(raw, chunks)
     top = extract_layer(raw, chunks, "TOP")
     if top is None:
@@ -242,13 +256,19 @@ def _apply_topography_keratometry(cd: OCTClinicalData, filepath: Path) -> None:
     if k is None:
         cd.add_note(f"ASSUMED: topografía {stamp} sin meridianos suficientes — sin K")
         return
+    if k.ks_d - k.kf_d > BIO_TOPO_MAX_CYL_D:
+        cd.add_note(
+            f"ASSUMED: topografía {stamp} con cilindro {k.ks_d - k.kf_d:.1f} D (> {BIO_TOPO_MAX_CYL_D:g} D) — medida rota, sin K"
+        )
+        return
     cd.bio_topo_km_d, cd.bio_topo_kf_d, cd.bio_topo_ks_d = k.km_d, k.kf_d, k.ks_d
     cd.bio_topo_axis_deg = k.flat_axis_deg
     cd.bio_topo_source = stamp
     cd.bio_topo_days = 0  # sólo se buscan topografías del mismo día
+    cd.bio_topo_tqf = revo_anterior.topography_tqf(raw, chunks)
     cd.add_note(
-        f"CONFIRMED: K de la topografía {stamp} ({k.n_meridians} meridianos) — Km {k.km_d:.2f} D, "
-        f"Kf {k.kf_d:.2f} D, Ks {k.ks_d:.2f} D, eje {k.flat_axis_deg:.0f}°"
+        f"CONFIRMED: K de la topografía {stamp} ({origin}, {k.n_meridians} meridianos, TopoTQF={cd.bio_topo_tqf}) — "
+        f"Km {k.km_d:.2f} D, Kf {k.kf_d:.2f} D, Ks {k.ks_d:.2f} D, eje {k.flat_axis_deg:.0f}°"
     )
 
 

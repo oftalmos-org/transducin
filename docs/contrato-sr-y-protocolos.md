@@ -105,7 +105,7 @@ nunca usa esos códigos.
 | `CCTSD` | 99OFTALMOS | um | SD muestral del CCT |
 | `BIONSCANS` | 99OFTALMOS | 1 | tomas válidas usadas |
 | `699664006` / `699662005` | SCT | [diop] | K1 / K2 como **potencia** (337.5 / radio). Solo si MYOPI las trae; antes iban en mm |
-| `TOPOKM` | 99OFTALMOS | [diop] | Km anterior de la **topografía del mismo ojo y día** (el MYOPI del Revo trae las K vacías). El identificador del grupo termina en `-Ktopo-YYYYMMDD_HHMMSS`: la adquisición de la topografía usada |
+| `TOPOKM` | 99OFTALMOS | [diop] | Km anterior de la **topografía del mismo ojo y día** (el MYOPI del Revo trae las K vacías). Va en su propio grupo, `Transducin-biometry-K-<ojo>-<fecha>-Ktopo-YYYYMMDD_HHMMSS` (adquisición de la topografía usada), con 111069 si el TopoTQF de esa topografía no es 1 o falta. Sin K si su cilindro pasa de 8 D (medida rota). La topografía se busca en `SOCT.db` y la carpeta nativa del examen; si no, entre los `.opt` exportados |
 | `KFLATAXIS` | 99OFTALMOS | deg | eje de la K plana de esa topografía, TABO 0–180 |
 | `KTOPODAYS` | 99OFTALMOS | d | días entre la biometría y la topografía (hoy siempre 0: sólo se usa la del mismo día) |
 | `699664006` / `699662005` desde la topografía | SCT | [diop] | Kf / Ks de la topografía **sólo con `TRANSDUCIN_BIO_TOPO_KFKS=1`** (apagado: frente al Revo quedan a ±1 D, no a ±0.25 D) y si MYOPI no trae K |

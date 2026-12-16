@@ -221,6 +221,7 @@ class OCTClinicalData:
     bio_topo_axis_deg: float | None = None  # eje de la K plana (TABO 0–180)
     bio_topo_source: str = ""  # adquisición de la topografía usada, «YYYYMMDD_HHMMSS» (u otra marca si no hay hora)
     bio_topo_days: int | None = None  # días entre biometría y topografía (0 = mismo día)
+    bio_topo_tqf: int | None = None  # TopoTQF de esa topografía (≠ 1 o ausente: K con calidad subóptima)
 
     # Topografía corneal (Revo, tipo «anterior» con TOPOCOREL)
     topo_km_d: float | None = None  # Km anterior (D), SimK 337.5/R, zona de 3 mm
