@@ -17,7 +17,7 @@ from pydicom.uid import generate_uid
 
 from transducin.base_adapter import DeviceAdapter
 from transducin.clinical_data import ETDRSGrid, OCTClinicalData, RNFLSectors
-from transducin.layer_contours import attach_layers, encode_layers
+from transducin.layer_contours import attach_acquisition_id, attach_layers, encode_layers
 from transducin.readers.e2e_reader import E2EReader
 from transducin.slo_finder import attach_finder, build_finder
 
@@ -254,9 +254,19 @@ class SpectralisE2EAdapter(DeviceAdapter):
             )
             if ds is None:
                 continue
+            # Un identificador por volumen, no por archivo: un .E2E consolidado trae varias adquisiciones
+            # y Gass empareja cada OCT solo con la imagen de frente que comparte este valor (0009,1030).
+            acquisition_id = generate_uid()[-40:]
+            attach_acquisition_id(ds, acquisition_id)
             dest = output_dir / f"spectralis_vol{n:02d}_OCT.dcm"
             ds.save_as(str(dest), write_like_original=False)
             out.append(dest)
+            slo = _build_spectralis_slo(vol, ds, n)
+            if slo is not None:
+                attach_acquisition_id(slo, acquisition_id)
+                dest_slo = output_dir / f"spectralis_vol{n:02d}_SLO.dcm"
+                slo.save_as(str(dest_slo), write_like_original=False)
+                out.append(dest_slo)
         return out
 
 
@@ -363,4 +373,47 @@ def _build_spectralis_oct(vol, cd: OCTClinicalData, study_uid: str, number: int,
     if len(frames) != len(vol.images):
         comments.append(f"Faltan {len(vol.images) - len(frames)} de {len(vol.images)} cortes.")
     ds.ImageComments = " ".join(comments)[:10240]
+    return ds
+
+
+def _build_spectralis_slo(vol, oct_ds, number: int):
+    """Imagen de frente (SLO/IR) del volumen como OphthalmicPhotography8Bit; ``None`` si el volumen no trae fondo.
+
+    Copia paciente, estudio, fecha y lateralidad del OCT del mismo volumen. Sin PixelSpacing (ADR-027,
+    regla 4): la extensión del archivo está en grados de exploración, no en mm de retina.
+    """
+    from transducin.revo_opt_reader import build_dicom_enface
+
+    fundus = getattr(vol, "fundus", None)
+    if fundus is None or getattr(fundus, "ndim", 0) != 2 or min(fundus.shape) < 2:
+        return None
+    lat = str(oct_ds.get("Laterality", "") or "")
+    ds = build_dicom_enface(
+        image=np.ascontiguousarray(fundus, dtype=np.uint8),
+        noel_id=str(oct_ds.get("PatientID", "") or ""),
+        study_date=str(oct_ds.get("StudyDate", "") or ""),
+        laterality=lat,
+        image_type="SLO",
+        study_type=str(oct_ds.get("ProtocolName", "") or ""),
+        study_time=str(oct_ds.get("StudyTime", "") or ""),
+        study_instance_uid=str(oct_ds.StudyInstanceUID),
+        source_file="",
+    )
+    for tag in ("PatientName", "PatientBirthDate", "PatientSex"):  # los mismos que el OCT, sin inventar
+        if tag in oct_ds:
+            setattr(ds, tag, oct_ds[tag].value)
+    eye = {"R": " ojo derecho", "L": " ojo izquierdo"}.get(lat, "")
+    ds.Manufacturer = "Heidelberg Engineering"
+    ds.ManufacturerModelName = "Spectralis"
+    ds.SeriesDescription = f"Spectralis SLO/IR{eye} (volumen {number})"
+    ds.SeriesNumber = 100 + number
+    if "AnatomicRegionSequence" in oct_ds:
+        ds.AnatomicRegionSequence = oct_ds.AnatomicRegionSequence
+    if not lat:
+        for tag in ("Laterality", "ImageLaterality"):
+            if tag in ds:
+                del ds[tag]
+    if "PixelSpacing" in ds:
+        del ds.PixelSpacing
+    ds.ImageComments = "Imagen de frente del .E2E (Transducin, ADR-027); sin PixelSpacing en mm."
     return ds
