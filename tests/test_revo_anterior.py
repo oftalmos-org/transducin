@@ -143,6 +143,35 @@ def test_topography_of_a_sphere():
     assert math.isclose(res.cct_um, 550, abs_tol=1.0)
 
 
+def _toric_rows(n_mer, km, amp, n_a, lateral, axial):
+    """n_mer meridianos equiespaciados en 180° con K = km + amp·cos 2θ, más 2 cortes planos al final."""
+    rows = [
+        _sphere_rows(337.5 / (km + amp * math.cos(2 * math.pi * k / n_mer)), 100.0, n_a, lateral, axial)
+        for k in range(n_mer)
+    ]
+    rows += [np.full(n_a, 100.0)] * ra.TOPO_EXTRA_ROWS
+    return np.array(rows)
+
+
+def test_topography_uses_all_26_meridians():
+    n_a, lateral, axial = 1024, 8000 / 1024, 3.724
+    top = _toric_rows(26, 44.0, 2.0, n_a, lateral, axial)
+    bottom = top + 550 / (axial / ra.TOPO_CORNEA_INDEX)
+    res = ra.compute_topography(top, bottom, axial, lateral)
+    assert res.n_meridians == 26
+    # Con sólo los 16 primeros (≈110°) saldría ≈ 44.9 D.
+    assert math.isclose(res.km_d, 44.0, abs_tol=0.05)
+
+
+def test_topography_16_meridians_and_too_few_rows():
+    n_a, lateral, axial = 1024, 8000 / 1024, 3.724
+    top = _toric_rows(16, 43.0, 1.5, n_a, lateral, axial)
+    res = ra.compute_topography(top, top + 100, axial, lateral)
+    assert res.n_meridians == 16 and math.isclose(res.km_d, 43.0, abs_tol=0.05)
+    assert ra.topography_meridians(17) == 0
+    assert ra.compute_topography(top[:17], top[:17] + 100, axial, lateral).km_d is None
+
+
 def test_keratometry_from_myopi_accepts_radius_or_power():
     assert _keratometry_radius_mm(None) is None
     assert _keratometry_radius_mm(7.8) == 7.8

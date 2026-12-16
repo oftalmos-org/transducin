@@ -214,6 +214,13 @@ class OCTClinicalData:
     biometry_n_valid: int | None = None  # tomas válidas usadas en promedios y SD
     wtw_mm: float | None = None  # Blanco a blanco (mm). Revo: no se llena, el .opt solo trae el valor por defecto
     pupil_mm: float | None = None  # Diámetro pupilar (misma escala deducida)
+    # K de la biometría tomada de la topografía del mismo ojo (el MYOPI del Revo trae las K vacías)
+    bio_topo_km_d: float | None = None  # Km anterior (D)
+    bio_topo_kf_d: float | None = None  # K plana (D); al SR solo con TRANSDUCIN_BIO_TOPO_KFKS=1
+    bio_topo_ks_d: float | None = None  # K curva (D); ídem
+    bio_topo_axis_deg: float | None = None  # eje de la K plana (TABO 0–180)
+    bio_topo_source: str = ""  # adquisición de la topografía usada, «YYYYMMDD_HHMMSS» (u otra marca si no hay hora)
+    bio_topo_days: int | None = None  # días entre biometría y topografía (0 = mismo día)
 
     # Topografía corneal (Revo, tipo «anterior» con TOPOCOREL)
     topo_km_d: float | None = None  # Km anterior (D), SimK 337.5/R, zona de 3 mm
@@ -282,6 +289,7 @@ class OCTClinicalData:
                 self.acd_mm is not None,
                 self.lens_thickness_mm is not None,
                 self.wtw_mm is not None,
+                self.bio_topo_km_d is not None,
                 self.topo_km_d is not None,
                 self.topo_kpost_d is not None,
                 self.topo_cct_um is not None,

@@ -105,6 +105,10 @@ nunca usa esos códigos.
 | `CCTSD` | 99OFTALMOS | um | SD muestral del CCT |
 | `BIONSCANS` | 99OFTALMOS | 1 | tomas válidas usadas |
 | `699664006` / `699662005` | SCT | [diop] | K1 / K2 como **potencia** (337.5 / radio). Solo si MYOPI las trae; antes iban en mm |
+| `TOPOKM` | 99OFTALMOS | [diop] | Km anterior de la **topografía del mismo ojo y día** (el MYOPI del Revo trae las K vacías). El identificador del grupo termina en `-Ktopo-YYYYMMDD_HHMMSS`: la adquisición de la topografía usada |
+| `KFLATAXIS` | 99OFTALMOS | deg | eje de la K plana de esa topografía, TABO 0–180 |
+| `KTOPODAYS` | 99OFTALMOS | d | días entre la biometría y la topografía (hoy siempre 0: sólo se usa la del mismo día) |
+| `699664006` / `699662005` desde la topografía | SCT | [diop] | Kf / Ks de la topografía **sólo con `TRANSDUCIN_BIO_TOPO_KFKS=1`** (apagado: frente al Revo quedan a ±1 D, no a ±0.25 D) y si MYOPI no trae K |
 
 ACD y LT salen de las 10 tomas (`S0`…`S9`) y de la profundidad de cada ventana (`CEP`), con una recta sobre el
 camino óptico calibrada con 8 ojos fáquicos de 6 pacientes: diferencias con el equipo ≤ 11 µm (ACD) y ≤ 5 µm (LT) por
@@ -118,7 +122,7 @@ o sin tomas válidas el grupo lleva 111069. El «NG» que el equipo pone solo vi
 
 | Código | Esquema | Unidad | Qué es |
 |---|---|---|---|
-| `TOPOKM` | 99OFTALMOS | [diop] | Km anterior (SimK 337.5 / R, zona de 3 mm, promedio de 16 meridianos) |
+| `TOPOKM` | 99OFTALMOS | [diop] | Km anterior (SimK 337.5 / R, zona de 3 mm, promedio de todos los meridianos: 16 o 26) |
 | `TOPOKPOST` | 99OFTALMOS | [diop] | K posterior media |
 | `422162007` | SCT | mm | paquimetría central |
 

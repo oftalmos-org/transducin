@@ -272,6 +272,11 @@ _TOPO_KM_CODE = hd_sr.CodedConcept("TOPOKM", PRIVATE_SCHEME, "Anterior corneal m
 _TOPO_KPOST_CODE = hd_sr.CodedConcept("TOPOKPOST", PRIVATE_SCHEME, "Posterior corneal mean keratometry")
 _K1_CODE = hd_sr.CodedConcept("699664006", "SCT", "Keratometry flat power")
 _K2_CODE = hd_sr.CodedConcept("699662005", "SCT", "Keratometry steep power")
+# K de la biometría tomada de la topografía del mismo ojo (Revo: el MYOPI trae las K vacías)
+_KFLAT_AXIS_CODE = hd_sr.CodedConcept("KFLATAXIS", PRIVATE_SCHEME, "Keratometry flat meridian axis (TABO)")
+_KTOPO_DAYS_CODE = hd_sr.CodedConcept("KTOPODAYS", PRIVATE_SCHEME, "Days between biometry and source topography")
+# Kf/Ks de la topografía no llegan todavía a ±0.25 D frente al Revo: sólo salen con este interruptor.
+_BIO_TOPO_KFKS = os.environ.get("TRANSDUCIN_BIO_TOPO_KFKS", "0") == "1"
 
 _SQI_CODE = hd_sr.CodedConcept("111029", "DCM", "Image Quality Rating")
 # TODO: DCM 111029 se define con rango 0-100 y unidad «%» (PS3.16 TID 2120). El SQI de
@@ -296,6 +301,8 @@ _DIOPTER = hd_sr.CodedConcept("[diop]", "UCUM", "diopter")
 _MM2 = hd_sr.CodedConcept("mm2", "UCUM", "square millimeter")
 _MM3 = hd_sr.CodedConcept("mm3", "UCUM", "cubic millimeter")
 _RATIO = hd_sr.CodedConcept("1", "UCUM", "no units")
+_DEGREE = hd_sr.CodedConcept("deg", "UCUM", "degree")
+_DAY = hd_sr.CodedConcept("d", "UCUM", "day")
 
 # ── Sitios anatómicos (SNOMED-CT via CID 4209) ────────────────────────────────
 _SITE_FOVEA = hd_sr.CodedConcept("67046006", "SCT", "Fovea centralis")
@@ -707,6 +714,15 @@ def _build_biometry_group(
     # 699664006 / 699662005 son potencias: el radio (mm) se manda en dioptrías, D = 337.5 / R
     add(_K1_CODE, _radius_to_diopters(data.k1_mm), _DIOPTER, "K1 flat power")
     add(_K2_CODE, _radius_to_diopters(data.k2_mm), _DIOPTER, "K2 steep power")
+    if data.bio_topo_source:
+        # K de la topografía del mismo ojo: Km y eje siempre; Kf/Ks sólo con TRANSDUCIN_BIO_TOPO_KFKS=1
+        # y si el MYOPI no trajo las suyas. La topografía de origen va en el identificador del grupo.
+        if _BIO_TOPO_KFKS and data.k1_mm is None and data.k2_mm is None:
+            add(_K1_CODE, data.bio_topo_kf_d, _DIOPTER, "K1 flat power (topography)")
+            add(_K2_CODE, data.bio_topo_ks_d, _DIOPTER, "K2 steep power (topography)")
+        add(_TOPO_KM_CODE, data.bio_topo_km_d, _DIOPTER, "Km anterior (topography)")
+        add(_KFLAT_AXIS_CODE, data.bio_topo_axis_deg, _DEGREE, "K flat axis (topography)")
+        add(_KTOPO_DAYS_CODE, None if data.bio_topo_days is None else float(data.bio_topo_days), _DAY, "Topography gap")
     add(_ACD_CODE, data.acd_mm, _MM, "ACD")
     add(_LT_CODE, data.lens_thickness_mm, _MM, "Lens thickness")
     add(_WTW_CODE, data.wtw_mm, _MM, "WTW")
@@ -726,7 +742,10 @@ def _build_biometry_group(
         qualitative = [hd_sr.QualitativeEvaluation(name=_SQI_QUALITY_NAME, value=_SQI_QUALITY_CODE)]
 
     return hd_sr.MeasurementsAndQualitativeEvaluations(
-        tracking_identifier=_make_tracking(f"Transducin-biometry-{lat}-{data.study_date}"),
+        tracking_identifier=_make_tracking(
+            f"Transducin-biometry-{lat}-{data.study_date}"
+            + (f"-Ktopo-{data.bio_topo_source}" if data.bio_topo_source else "")
+        ),
         finding_sites=site,
         measurements=measurements,
         qualitative_evaluations=qualitative,

@@ -170,6 +170,88 @@ def _keratometry_radius_mm(value) -> float | None:
     return None
 
 
+# Una topografía del Revo pesa ~10–25 MB; no se abren archivos más grandes (cubos de retina) al buscarla.
+_TOPO_MAX_BYTES = 60_000_000
+
+
+def find_topography_for_biometry(filepath: Path, cd: OCTClinicalData) -> tuple[Path, str] | None:
+    """Topografía (``.opt`` con TOPOCOREL) del mismo paciente, ojo y día que la biometría; la de hora más cercana.
+
+    Busca en la carpeta de la biometría (nombre del equipo, con hora) y en su ``processed/`` o, si la biometría ya
+    está en ``processed/``, en esa carpeta (nombre estandarizado, sin hora). Devuelve (ruta, marca de adquisición).
+    """
+    if not cd.study_date or cd.laterality not in ("R", "L"):
+        return None
+    g = _parse_revo_filename(filepath.name)
+    dirs = [filepath.parent]
+    if filepath.parent.name == "processed":
+        dirs.append(filepath.parent.parent)
+    else:
+        dirs.append(filepath.parent / "processed")
+
+    def bio_seconds(t: str) -> int:
+        return int(t[:2]) * 3600 + int(t[2:4]) * 60 + int(t[4:6]) if t and len(t) >= 6 and t[:6].isdigit() else 0
+
+    t_bio = bio_seconds(cd.study_time or "")
+    cands: list[tuple[int, str, Path]] = []
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        for p in d.glob("*.opt"):
+            if p == filepath:
+                continue
+            gp = _parse_revo_filename(p.name)
+            if not gp or gp["date"] != cd.study_date or gp["lat"] != cd.laterality:
+                continue
+            by_name = bool(g and gp["apellidos"]) and (gp["apellidos"], gp["nombres"]) == (g["apellidos"], g["nombres"])
+            noel = (g["noel"] if g else "") or cd.noel_id
+            same = by_name or (bool(gp["noel"]) and gp["noel"] == noel)
+            stamp = f"{gp['date']}_{gp['time']}" if gp["time"] else gp["date"]
+            gap = abs(bio_seconds(gp["time"]) - t_bio) if gp["time"] else 86_400
+            if same:
+                cands.append((gap, stamp, p))
+    for _gap, stamp, p in sorted(cands):
+        try:
+            if p.stat().st_size > _TOPO_MAX_BYTES:
+                continue
+            if b"TOPOCOREL" in p.read_bytes():
+                return p, stamp
+        except OSError:
+            continue
+    return None
+
+
+def _apply_topography_keratometry(cd: OCTClinicalData, filepath: Path) -> None:
+    """Llena ``bio_topo_*`` con la queratometría de la topografía del mismo ojo y día."""
+    from transducin import revo_anterior
+    from transducin.revo_opt_reader import extract_layer, parse_octparams, parse_opt_chunks
+
+    found = find_topography_for_biometry(filepath, cd)
+    if not found:
+        cd.add_note("ASSUMED: biometría sin topografía del mismo ojo y día — sin K")
+        return
+    topo_path, stamp = found
+    raw = topo_path.read_bytes()
+    chunks = parse_opt_chunks(raw)
+    params = parse_octparams(raw, chunks)
+    top = extract_layer(raw, chunks, "TOP")
+    if top is None:
+        cd.add_note(f"ASSUMED: topografía {stamp} sin contorno TOP — sin K")
+        return
+    k = revo_anterior.compute_keratometry(top, params["axial_um"], params["lateral_um"])
+    if k is None:
+        cd.add_note(f"ASSUMED: topografía {stamp} sin meridianos suficientes — sin K")
+        return
+    cd.bio_topo_km_d, cd.bio_topo_kf_d, cd.bio_topo_ks_d = k.km_d, k.kf_d, k.ks_d
+    cd.bio_topo_axis_deg = k.flat_axis_deg
+    cd.bio_topo_source = stamp
+    cd.bio_topo_days = 0  # sólo se buscan topografías del mismo día
+    cd.add_note(
+        f"CONFIRMED: K de la topografía {stamp} ({k.n_meridians} meridianos) — Km {k.km_d:.2f} D, "
+        f"Kf {k.kf_d:.2f} D, Ks {k.ks_d:.2f} D, eje {k.flat_axis_deg:.0f}°"
+    )
+
+
 def _apply_biometry_takes(cd: OCTClinicalData, bio) -> None:
     """Copia ACD, LT, SD, tomas válidas y pupila de ``revo_anterior.BiometrySummary`` a ``cd``.
 
@@ -1047,6 +1129,13 @@ def extract_from_opt(
         except Exception as e:
             cd.add_note(f"ASSUMED: tomas de biometría no extraíbles — {e}")
             logger.warning("Tomas de biometría no extraíbles para %s: %s", filepath.name, e)
+
+        # K desde la topografía del mismo ojo y día (el MYOPI del Revo trae las K vacías)
+        try:
+            _apply_topography_keratometry(cd, filepath)
+        except Exception as e:
+            cd.add_note(f"ASSUMED: K de topografía no extraíble — {e}")
+            logger.warning("K de topografía no extraíble para %s: %s", filepath.name, e)
     elif cd.study_type == "anterior":
         try:
             from transducin import revo_anterior
@@ -1063,7 +1152,7 @@ def extract_from_opt(
                 params = parse_octparams(raw_bytes, chunks)
                 top = extract_layer(raw_bytes, chunks, "TOP")
                 bottom = _extract_layer_with_fallback(raw_bytes, chunks, "BOTTOM", "BM")
-                if top is not None and bottom is not None and top.shape[0] >= revo_anterior.TOPO_MERIDIANS:
+                if top is not None and bottom is not None and revo_anterior.topography_meridians(top.shape[0]):
                     topo = revo_anterior.compute_topography(top, bottom, params["axial_um"], params["lateral_um"])
                     cd.topo_km_d = topo.km_d
                     cd.topo_kpost_d = topo.kpost_d
@@ -1077,7 +1166,7 @@ def extract_from_opt(
                         f"CCT {topo.cct_um} µm (escala axial / {revo_anterior.TOPO_CORNEA_INDEX}); TopoTQF={cd.topo_tqf}"
                     )
                 else:
-                    cd.add_note("ASSUMED: topografía sin contornos TOP/BOTTOM en 16 meridianos — sin medidas")
+                    cd.add_note("ASSUMED: topografía sin contornos TOP/BOTTOM en 16 o más meridianos — sin medidas")
             else:
                 cd.add_note("ASSUMED: segmento anterior sin TOPOCOREL — no es topografía, sin medidas")
         except Exception as e:
