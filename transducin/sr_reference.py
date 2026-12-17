@@ -7,6 +7,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 
+_REFERENCE_TYPE = {"rnfl_circle": "optic_nerve"}
+
 
 def pick_reference(paths: Iterable[Path], laterality: str = "", study_type: str = ""):
     """Dataset (sin píxeles) de la imagen OPT que mejor corresponde al ojo del SR.
@@ -20,6 +22,8 @@ def pick_reference(paths: Iterable[Path], laterality: str = "", study_type: str 
     from transducin.clinical_data import normalize_study_type
 
     study_type = normalize_study_type(study_type)
+    # El pRNFL del círculo de Spectralis se mide en el disco: su imagen es el volumen de nervio óptico.
+    study_type = _REFERENCE_TYPE.get(study_type, study_type)
 
     datasets = []
     for p in paths:
