@@ -74,7 +74,13 @@ def test_disc_sr_references_the_optic_nerve_volume(tmp_path):
     paths = []
     for name, proto, frames in (("mac", "macular", 61), ("onh", "optic_nerve", 27)):
         ds = Dataset()
-        ds.Modality, ds.Laterality, ds.ProtocolName, ds.NumberOfFrames, ds.SOPInstanceUID = "OPT", "R", proto, frames, name
+        ds.Modality, ds.Laterality, ds.ProtocolName, ds.NumberOfFrames, ds.SOPInstanceUID = (
+            "OPT",
+            "R",
+            proto,
+            frames,
+            name,
+        )
         ds.SOPClassUID = "1.2.840.10008.5.1.4.1.1.77.1.5.4"
         ds.file_meta = pydicom.dataset.FileMetaDataset()
         ds.file_meta.MediaStorageSOPClassUID = ds.SOPClassUID
