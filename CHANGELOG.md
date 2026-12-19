@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added (disco del Revo y hora de cada toma, dic-2026)
+- SR de disco del Revo: volumen del borde (`RIMVOL`), mínimo borde/disco (`RIMDISCMIN`), etapa DDLS (`DDLS`), copa V/H (`CUPVHRATIO`) y QI 0–10 estimado (`QI`), todos 99OFTALMOS. Comparado con la pantalla del equipo en 2 ojos (26-feb-2026): borde 0.337/0.302 mm³ (equipo 0.33/0.29), mínimo 0.17/0.13 (igual), DDLS 4/4 (igual), copa V/H 0.770/0.765 (0.76/0.77), QI 10/10 (igual). El QI usa la recta de la biometría; entre 1 y 8 no está comprobado en disco
+- Revo: `SeriesTime`, `AcquisitionTime` y `ContentTime` de las imágenes, y `SeriesTime` del SR, son la hora real de cada toma, buscada en `SOCT.db` por el GUID del examen que trae el `.opt`. `StudyTime` sigue siendo la de la visita. Sin `SOCT.db` queda como antes
+
 ### Added (biometría y topografía del Revo, dic-2026)
 - Biometría Revo: la topografía para la K se busca primero en la base del Revo (`SOCT.db`, sólo lectura; `REVO_SOCT_DB` cambia la ruta) y en la carpeta nativa del examen (`analysis.dat`, `params.dat`, `remarks.dat`), así no hace falta exportar su `.opt`. La K va en su propio grupo `Transducin-biometry-K-…`, con 111069 si el TopoTQF no es 1 o falta; con cilindro > 8 D no se manda. De 101 biometrías con topografía del mismo día, las 101 se leen así
 - Biometría Revo: K de la topografía del mismo ojo y día (misma carpeta o `processed/`, la de hora más cercana), porque el MYOPI trae las K vacías. Km (`TOPOKM`), eje plano (`KFLATAXIS`, TABO) y días (`KTOPODAYS`); el grupo lleva la adquisición de la topografía en su identificador. Kf/Ks como `699664006`/`699662005` sólo con `TRANSDUCIN_BIO_TOPO_KFKS=1`. Queratometría con corrección de la escala lateral por profundidad (x · (1 + (z − 0.47) / 28.9 mm), escala axial / 1.351, círculo en 3.8 mm, 2.º armónico): contra la SimK de 10 ojos, Km ±0.56 D, eje ±9°, Kf/Ks rms 0.47 D (máx. 1.04 D); sin la corrección el error crecía con la profundidad de la córnea en la imagen hasta 4.9 D

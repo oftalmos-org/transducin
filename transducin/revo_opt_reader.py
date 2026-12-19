@@ -1264,6 +1264,44 @@ def _read_dmarkers(data: bytes, chunks: dict[str, dict]) -> np.ndarray | None:
     return np.frombuffer(dec[4 : 4 + n_dm * 16], dtype="<f4").reshape(n_dm, 4).astype(float)
 
 
+def _rim_disc_profile(disc: np.ndarray, cup: np.ndarray, lat_mm: float, sp_mm: float) -> tuple[float | None, int]:
+    """Mínimo borde/disco y grados sin borde, con un radio por grado desde el centroide del disco.
+
+    Borde = distancia del margen del disco a la copa en ese radio; disco = diámetro que pasa por el centro en esa
+    dirección. Un radio cuenta como «sin borde» cuando la copa llega al margen (menos de un paso de muestreo).
+    """
+    if not disc.any():
+        return None, 0
+    cy, cx = np.argwhere(disc).mean(axis=0)
+    step = 0.004  # mm
+    r = np.arange(0.0, 3.0, step)
+    th = np.radians(np.arange(360))[:, None]
+    yy = np.round(cy + r * np.sin(th) / sp_mm).astype(int)
+    xx = np.round(cx + r * np.cos(th) / lat_mm).astype(int)
+    inside = (yy >= 0) & (yy < disc.shape[0]) & (xx >= 0) & (xx < disc.shape[1])
+    yy, xx = np.where(inside, yy, 0), np.where(inside, xx, 0)
+    disc_r = np.where(disc[yy, xx] & inside, r, 0.0).max(axis=1)
+    cup_r = np.where(cup[yy, xx] & inside, r, 0.0).max(axis=1)
+    diameter = disc_r + np.roll(disc_r, 180)
+    if not (diameter > 0).all():
+        return None, 0
+    width = np.clip(disc_r - cup_r, 0.0, None)
+    return float((width / diameter).min()), int((width < max(lat_mm, sp_mm)).sum()) if cup.any() else 0
+
+
+def ddls_stage(rim_disc_min: float, no_rim_deg: int, disc_diameter_mm: float) -> int:
+    """Etapa DDLS 1–10 (Spaeth): mínimo borde/disco corregido por tamaño; sin borde, por los grados que faltan.
+
+    Disco pequeño < 1.5 mm, mediano 1.5–2.0, grande > 2.0 (diámetro vertical).
+    """
+    shift = 1 if disc_diameter_mm < 1.5 else -1 if disc_diameter_mm > 2.0 else 0
+    if no_rim_deg > 0:
+        stage = 6 + sum(no_rim_deg > limit for limit in (45, 90, 180, 270))
+    else:
+        stage = 5 - min(4, int(round(rim_disc_min, 3) * 10 + 1e-9))
+    return min(10, max(1, stage + shift))
+
+
 def disc_metrics_from_markers(
     top: np.ndarray,
     markers: np.ndarray,
@@ -1323,6 +1361,9 @@ def disc_metrics_from_markers(
     disc_area = cup_area = cup_vol = 0.0
     cup_cols_max = 0
     cup_rows = 0
+    rim_vol = 0.0
+    disc_mask = np.zeros(top.shape, dtype=bool)
+    cup_mask = np.zeros(top.shape, dtype=bool)
     depths: list[np.ndarray] = []
     for b, x1, y1, x2, y2 in rows:
         a, e = int(np.ceil(x1)), int(np.floor(x2))
@@ -1341,6 +1382,10 @@ def disc_metrics_from_markers(
                 continue
             ref = np.full(len(xs), rim.mean() + offset_px)
         cup = valid & (ilm > ref)
+        rim = valid & ~cup
+        rim_vol += float((ref[rim] - ilm[rim]).sum()) * axial_um / 1000.0 * lat_mm * sp_mm
+        disc_mask[b, a : e + 1] = True
+        cup_mask[b, a : e + 1] = cup
         if not cup.any():
             continue
         cup_rows += 1
@@ -1357,7 +1402,12 @@ def disc_metrics_from_markers(
     if disc_h <= 0 or disc_area <= 0:
         return None
     all_d = np.concatenate(depths) if depths else np.zeros(0)
+    rim_min, no_rim_deg = _rim_disc_profile(disc_mask, cup_mask, lat_mm, sp_mm)
     return {
+        "rim_vol_mm3": round(rim_vol, 4),
+        "rim_disc_min": None if rim_min is None else round(rim_min, 3),
+        "ddls": None if rim_min is None else ddls_stage(rim_min, no_rim_deg, disc_v),
+        "cup_vh_ratio": round(cup_v / cup_h, 3) if cup_h > 0 else None,
         "cdr": round(float(np.clip(cup_area / disc_area, 0.0, 1.0)), 3),
         "vcdr": round(float(np.clip(cup_v / disc_v, 0.0, 1.0)), 3),
         "hcdr": round(float(np.clip(cup_h / disc_h, 0.0, 1.0)), 3),
@@ -1637,6 +1687,20 @@ def extract_study_uid(data: bytes, chunks: dict[str, dict]) -> str | None:
     return m.group(1) if m else None
 
 
+def extract_acquisition_time(data: bytes, chunks: dict[str, dict], study_date: str) -> str:
+    """Hora real de la toma (HHMMSS) según SOCT.db, o "" si no se encuentra o es de otro día que ``study_date``."""
+    from transducin.revo_native import find_exam_time
+
+    c = chunks.get("PARAMS")
+    if not c:
+        return ""
+    raw = data[c["offset"] : c["offset"] + c["real_size"]]
+    acquired = find_exam_time(_decompress_block(raw) or raw)
+    if acquired is None or acquired.strftime("%Y%m%d") != study_date:
+        return ""
+    return acquired.strftime("%H%M%S")
+
+
 def extract_study_datetime(data: bytes, chunks: dict[str, dict]) -> tuple[str, str]:
     """Extrae date (YYYYMMDD) y time (HHMMSS) del StudyInstanceUID en PARAMS.
 
@@ -1679,6 +1743,7 @@ def build_dicom_oct(
     study_type: str = "",
     patient_sex: str = "",
     study_time: str = "",
+    acquisition_time: str = "",
     study_instance_uid: str | None = None,
     study_description: str = "",
     source_file: str = "",
@@ -1761,7 +1826,7 @@ def build_dicom_oct(
         _type_lbl = "Widefield 3D"  # nombre del protocolo en el Revo («Widefield 3D / Photo», 12 mm)
     ds.SeriesDescription = f"Revo FC130 {_type_lbl} {_lat_str}"
     ds.SeriesDate = study_date
-    ds.SeriesTime = study_time
+    ds.SeriesTime = acquisition_time or study_time
     ds.Modality = "OPT"
     ds.ProtocolName = protocol_name(study_type)  # nunca vacío: Gass clasifica por este campo
     ds.BodyPartExamined = "EYE ANTERIOR SEGMENT" if study_type in ("anterior", "anterior_segment") else "EYE"
@@ -1783,9 +1848,9 @@ def build_dicom_oct(
     # Instance
     ds.InstanceNumber = 1
     ds.AcquisitionDate = study_date
-    ds.AcquisitionTime = study_time
+    ds.AcquisitionTime = acquisition_time or study_time
     ds.ContentDate = study_date
-    ds.ContentTime = study_time
+    ds.ContentTime = acquisition_time or study_time
 
     # Equipment
     ds.Manufacturer = MANUFACTURER_OPTOPOL
@@ -1887,6 +1952,7 @@ def build_dicom_enface(
     patient_sex: str = "",
     study_type: str = "",
     study_time: str = "",
+    acquisition_time: str = "",
     study_instance_uid: str | None = None,
     study_description: str = "",
     source_file: str = "",
@@ -1958,7 +2024,7 @@ def build_dicom_enface(
     ds.SeriesNumber = 2
     ds.SeriesDescription = desc_map.get(image_type, f"Revo FC130 {image_type} {lat_str}")
     ds.SeriesDate = study_date
-    ds.SeriesTime = study_time
+    ds.SeriesTime = acquisition_time or study_time
     ds.Modality = "OP"  # Ophthalmic Photography
     ds.ProtocolName = protocol_name(study_type)  # nunca vacío: Gass clasifica por este campo
     ds.BodyPartExamined = "EYE ANTERIOR SEGMENT" if study_type in ("anterior", "anterior_segment") else "EYE"
@@ -1979,9 +2045,9 @@ def build_dicom_enface(
 
     ds.InstanceNumber = 1
     ds.AcquisitionDate = study_date
-    ds.AcquisitionTime = study_time
+    ds.AcquisitionTime = acquisition_time or study_time
     ds.ContentDate = study_date
-    ds.ContentTime = study_time
+    ds.ContentTime = acquisition_time or study_time
 
     ds.Manufacturer = MANUFACTURER_OPTOPOL
     ds.ManufacturerModelName = MODEL_REVO
@@ -2287,11 +2353,16 @@ def opt_to_dicom(
         if not study_time:
             study_time = _t
 
+    # StudyTime es la hora de la visita; SeriesTime/AcquisitionTime/ContentTime, la de esta toma (SOCT.db).
+    raw_bytes = filepath.read_bytes()
+    acquisition_time = extract_acquisition_time(raw_bytes, parse_opt_chunks(raw_bytes), study_date)
+
     common = {
         "noel_id": noel_id,
         "patient_id": patient_id or None,
         "study_date": study_date,
         "study_time": study_time,
+        "acquisition_time": acquisition_time,
         "laterality": laterality,
         "patient_name": patient_name,
         "patient_dob": patient_dob or dob_from_noel(noel_id),
