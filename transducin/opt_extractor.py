@@ -155,6 +155,18 @@ def disc_quality_problem(sqi, disc_marked: bool) -> str:
     return ""
 
 
+def estimate_qi(sqi_mean: float) -> int:
+    """«QI» 0–10 del Revo a partir del SQI medio del cubo.
+
+    Es la misma recta de la biometría (``revo_anterior``, 12 ojos). En retina y disco reproduce los que se conocen:
+    disco 0.884 y 0.880 → 10, mácula 0.85 → 10 y 0.81 → 9, y deja < 4 los «QI: NG» (0.36 y 0.27). Entre 1 y 8 no
+    hay ojos de disco con los que comprobarla. No vale para OCTA.
+    """
+    from transducin.revo_anterior import BIO_QI_OFFSET, BIO_QI_SLOPE
+
+    return int(min(10, max(0, round(BIO_QI_SLOPE * sqi_mean + BIO_QI_OFFSET))))
+
+
 def _keratometry_radius_mm(value) -> float | None:
     """K de MYOPI como radio (mm). Acepta radio (5–11 mm) o potencia (20–70 D, se convierte con 337.5 / D)."""
     if value is None:
@@ -651,6 +663,18 @@ def extract_from_opt(
         cd.add_note("UNKNOWN: filename no coincide con patrón Revo FC130 esperado")
         logger.warning("Filename no parseado: %s", fname)
 
+    # Hora real de la toma: el StudyInstanceUID sólo trae la de la visita
+    if cd.study_date:
+        try:
+            from transducin.revo_opt_reader import extract_acquisition_time, parse_opt_chunks
+
+            _raw = filepath.read_bytes()
+            cd.acquisition_time = extract_acquisition_time(_raw, parse_opt_chunks(_raw), cd.study_date)
+        except (OSError, ValueError) as e:
+            logger.warning("Hora de la toma no disponible: %s", e)
+        if cd.acquisition_time:
+            cd.add_note("CONFIRMED: acquisition_time — SOCT.db por el GUID del examen")
+
     # ── Nivel 0: keyword matching en filename stem ─────────────────────────────
     # Corre antes de chunk inference: keywords explícitos en el stem del archivo
     # (biometria, topografia, calculo_lio) tienen precedencia sobre la detección
@@ -984,6 +1008,8 @@ def extract_from_opt(
             sqi = extract_sqi(raw_bytes, chunks)
             if sqi is not None and len(sqi) > 0:
                 cd.sqi_mean = float(sqi.mean())
+                cd.qi = estimate_qi(cd.sqi_mean)
+                cd.add_note(f"ASSUMED: QI estimado {cd.qi} (del SQI medio {cd.sqi_mean:.3f})")
             reason = disc_quality_problem(sqi, scan_includes_disc(raw_bytes, chunks))
             if reason == "low_signal_quality":
                 # Decisión del titular (2026-12-14): se miden igual, como hace el reporte del Revo («QI: NG»),
@@ -1049,6 +1075,8 @@ def extract_from_opt(
                 cd.cup_diam_h_mm = disc["cup_diam_h_mm"]
                 cd.cup_diam_v_mm = disc["cup_diam_v_mm"]
                 cd.cup_method = disc["cup_method"]
+                for k in ("rim_vol_mm3", "rim_disc_min", "ddls", "cup_vh_ratio"):
+                    setattr(cd, k, disc[k])
                 level = "CONFIRMED" if disc["cup_method"] == "dmarkers_plane" else "ASSUMED"
                 cd.add_note(
                     f"{level}: disco ({disc['cup_method']}) C/D áreas={disc['cdr']:.3f} "

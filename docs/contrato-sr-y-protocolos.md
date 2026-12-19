@@ -78,6 +78,11 @@ anillo. Validado con el Revo en 2 máculas y 1 Widefield (2026): sectores a ≤ 
 | `247225001` | SCT | C/D (en Revo, razón de áreas; ADR-034) |
 | `370937003` | SCT | C/D vertical |
 | `HCDR`, `DISCAREA`, `RIMAREA`, `CUPVOL`, `CUPAREA`, … | 99OFTALMOS | resto de medidas de disco (ADR-034) |
+| `RIMVOL` | 99OFTALMOS | Revo: volumen del borde sobre el plano de la copa (mm³) |
+| `RIMDISCMIN` | 99OFTALMOS | Revo: mínimo borde/disco (0–0.5) |
+| `DDLS` | 99OFTALMOS | Revo: etapa DDLS 1–10, con corrección por diámetro vertical del disco |
+| `CUPVHRATIO` | 99OFTALMOS | Revo: copa, diámetro vertical / horizontal |
+| `QI` | 99OFTALMOS | Revo: «QI» 0–10 **estimado** del SQI medio; preferirlo a 111029 × 10 para mostrar la calidad |
 | `RNFLHEMSUP` / `RNFLHEMINF` | 99OFTALMOS | RNFL peripapilar hemisferio superior / inferior (Revo) |
 | `RNFLCLK01` … `RNFLCLK12` | 99OFTALMOS | RNFL por hora de reloj (Revo), **vista como en la foto de fondo**: 12 = superior; en OD las 3 son nasal, en OS las 3 son temporal (igual que el reporte del Revo) |
 | `RNFLTSNIT000` … `RNFLTSNIT355` | 99OFTALMOS | perfil del anillo cada 5° por ángulo **anatómico**: 000 = temporal, 090 = superior, 180 = nasal, 270 = inferior. El Revo dibuja la curva empezando en nasal (N-S-T-I-N); el visor puede rotarla |

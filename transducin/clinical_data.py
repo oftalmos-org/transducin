@@ -155,6 +155,7 @@ class OCTClinicalData:
     # Estudio
     study_date: str = ""  # YYYYMMDD
     study_time: str = ""  # HHMMSS
+    acquisition_time: str = ""  # HHMMSS de esta toma (Revo: SOCT.db); "" = desconocida
     laterality: str = ""  # "L" | "R"
     study_type: str = ""  # "macular" | "rnfl" | "optic_nerve" | "anterior" |
     # "angio" | "hd_line" | "wide_field" | "ultra_wide" |
@@ -195,8 +196,13 @@ class OCTClinicalData:
     disc_diam_v_mm: float | None = None  # Diámetro vertical del disco (mm)
     cup_diam_h_mm: float | None = None  # Diámetro horizontal de la copa (mm)
     cup_diam_v_mm: float | None = None  # Diámetro vertical de la copa (mm)
+    rim_vol_mm3: float | None = None  # Volumen del borde sobre el plano de la copa (mm³)
+    rim_disc_min: float | None = None  # Mínimo borde/disco
+    ddls: int | None = None  # Disc Damage Likelihood Scale (1–10)
+    cup_vh_ratio: float | None = None  # Copa: diámetro vertical / horizontal
     cup_method: str | None = None  # "dmarkers_plane" | "ilm_rim_threshold"
     low_quality: bool = False  # señal mala (QI NG del Revo): medidas marcadas «calidad subóptima» en el SR
+    qi: int | None = None  # «QI» 0–10 del Revo, estimado del SQI medio (no se lee del archivo)
     sqi_mean: float | None = None  # SQI promedio del cubo (0–1); None si no disponible
 
     # Biometría (desde MYOPI JSON en archivos BMETR)
@@ -308,6 +314,10 @@ class OCTClinicalData:
                         "disc_diam_v_mm",
                         "cup_diam_h_mm",
                         "cup_diam_v_mm",
+                        "rim_vol_mm3",
+                        "rim_disc_min",
+                        "ddls",
+                        "cup_vh_ratio",
                     )
                 ),
             ]

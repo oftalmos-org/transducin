@@ -169,6 +169,11 @@ _CUP_DEPTH_MAX_CODE = hd_sr.CodedConcept("CUPDEPMAX", PRIVATE_SCHEME, "Optic cup
 _DISC_DIAM_H_CODE = hd_sr.CodedConcept("DISCDIAMH", PRIVATE_SCHEME, "Optic disc horizontal diameter")
 _DISC_DIAM_V_CODE = hd_sr.CodedConcept("DISCDIAMV", PRIVATE_SCHEME, "Optic disc vertical diameter")
 _CUP_DIAM_H_CODE = hd_sr.CodedConcept("CUPDIAMH", PRIVATE_SCHEME, "Optic cup horizontal diameter")
+_RIM_VOL_CODE = hd_sr.CodedConcept("RIMVOL", PRIVATE_SCHEME, "Neuroretinal rim volume")
+_RIM_DISC_MIN_CODE = hd_sr.CodedConcept("RIMDISCMIN", PRIVATE_SCHEME, "Minimum rim to disc ratio")
+_DDLS_CODE = hd_sr.CodedConcept("DDLS", PRIVATE_SCHEME, "Disc damage likelihood scale stage")
+_CUP_VH_CODE = hd_sr.CodedConcept("CUPVHRATIO", PRIVATE_SCHEME, "Optic cup vertical to horizontal diameter ratio")
+_QI_CODE = hd_sr.CodedConcept("QI", PRIVATE_SCHEME, "Quality index 0-10 (estimated)")
 _CUP_DIAM_V_CODE = hd_sr.CodedConcept("CUPDIAMV", PRIVATE_SCHEME, "Optic cup vertical diameter")
 # mGCIPL — sin código SNOMED/LOINC/DCM (Supplement 247 no lo cubre): privado 99OFTALMOS.
 # El significado usa «mGCIPL» abreviado: Code Meaning es LO, máximo 64 caracteres.
@@ -673,6 +678,10 @@ def _build_peripapillary_group(
         (data.disc_diam_v_mm, _DISC_DIAM_V_CODE, _MM, "Optic disc vertical diameter"),
         (data.cup_diam_h_mm, _CUP_DIAM_H_CODE, _MM, "Optic cup horizontal diameter"),
         (data.cup_diam_v_mm, _CUP_DIAM_V_CODE, _MM, "Optic cup vertical diameter"),
+        (data.rim_vol_mm3, _RIM_VOL_CODE, _MM3, "Neuroretinal rim volume"),
+        (data.rim_disc_min, _RIM_DISC_MIN_CODE, _RATIO, "Minimum rim/disc ratio"),
+        (data.ddls, _DDLS_CODE, _RATIO, "DDLS stage"),
+        (data.cup_vh_ratio, _CUP_VH_CODE, _RATIO, "Cup V/H ratio"),
     ):
         if value is not None:
             measurements.append(
@@ -687,6 +696,8 @@ def _build_peripapillary_group(
         measurements.append(
             _measurement(_SQI_CODE, round(data.sqi_mean, 4), _RATIO, "SQI-mean", [_finding_site(_SITE_EYE, lat)])
         )
+        if data.qi is not None:
+            measurements.append(_measurement(_QI_CODE, data.qi, _RATIO, "QI", [_finding_site(_SITE_EYE, lat)]))
 
     # Calidad subóptima (QI NG): el visor no debe usar estas medidas en la progresión
     poor = data.low_quality or (data.sqi_mean is not None and 0 < data.sqi_mean < _SQI_WARN_THRESHOLD)
@@ -973,6 +984,10 @@ def build_sr(
     sr.StudyDescription = study_description_label(data.study_type, data.laterality)
     sr.ContentDate = now.strftime("%Y%m%d")
     sr.ContentTime = now.strftime("%H%M%S.%f")
+
+    if data.acquisition_time:  # con qué toma va este SR cuando hay varias del mismo ojo
+        sr.SeriesDate = sr.StudyDate
+        sr.SeriesTime = data.acquisition_time
 
     # Trazabilidad Transducin (private tags 0009,xx)
     sr.add_new((0x0009, 0x0010), "LO", MANUFACTURER)

@@ -47,6 +47,28 @@ def _ms(day: str, time: str) -> int:
     return int(dt.datetime.strptime(f"{day}{time[:6]}", "%Y%m%d%H%M%S").timestamp() * 1000)
 
 
+def find_exam_time(guid_text: bytes, db: Path | None = None) -> dt.datetime | None:
+    """Hora de adquisición del examen cuyo ``exams.guid`` aparece en ``guid_text`` (chunk PARAMS del .opt).
+
+    El StudyInstanceUID del Revo lleva la hora de la visita, común a todas sus tomas; la de cada toma sólo está en
+    ``SOCT.db``. None si no hay base, GUID o coincidencia única.
+    """
+    db = db or Path(os.environ.get("REVO_SOCT_DB", DEFAULT_DB))
+    if not guid_text or not db.exists():
+        return None
+    try:
+        con = _connect(db)
+        try:
+            rows = con.execute("select guid, datetime from exams where length(guid) > 16").fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        logger.warning("SOCT.db no se pudo leer: %s", e)
+        return None
+    hits = {ms for guid, ms in rows if str(guid).encode("ascii", "ignore") in guid_text}
+    return dt.datetime.fromtimestamp(hits.pop() / 1000) if len(hits) == 1 else None
+
+
 def find_topography_for_biometry(
     study_date: str, study_time: str, laterality: str, db: Path | None = None
 ) -> NativeExam | None:
