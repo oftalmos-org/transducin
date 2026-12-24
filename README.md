@@ -1,9 +1,28 @@
-# Transducin 1.1.0
+# Transducin 1.2.0
 
 [![CI](https://github.com/oftalmos-org/transducin/actions/workflows/ci.yml/badge.svg)](https://github.com/oftalmos-org/transducin/actions/workflows/ci.yml)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.20031717.svg)](https://doi.org/10.5281/zenodo.20031717)
 
 Pipeline multivendor OCT → DICOM para [RetinaOS](https://github.com/oftalmos-org). Convierte archivos propietarios de tomógrafos oftalmológicos a DICOM estándar, extrae mediciones clínicas (CMT, ETDRS 9 sectores, mRNFL/pRNFL, mGCIPL, biometría), genera Structured Reports TID 1500 con contexto anatómico y los envía a Orthanc PACS vía C-STORE.
+
+**English quick start.** Transducin turns OCT exports into standard DICOM: images plus a Structured Report (TID 1500) with the measurements. It runs on your own computer, needs Python 3.11 or later, and does not change the original files.
+
+```bash
+pip install https://github.com/oftalmos-org/transducin/releases/download/v1.2.0/transducin-1.2.0-py3-none-any.whl
+transducin convert scan.opt -o converted/
+```
+
+Topcon: Transducin reads only files whose layer lines carry known names. The public 3D OCT-1000 sample gives no measurements, and `.fds` has not been tried with real files.
+
+`convert` also takes a folder, and `--patient-id STUDY-01` writes your own identifier. It uses no network. The output is **not anonymised**: dates, identifiers and file names may remain. Research use only; not a medical device. The rest of this document is in Spanish.
+
+| Device | File | Images | Measurements | How |
+|---|---|---|---|---|
+| Optopol Revo FC130 | `.opt` | Yes | Yes | `transducin convert` |
+| Heidelberg Spectralis | `.e2e` | Yes, without mm spacing | Yes | `transducin convert` |
+| Topcon | `.fda`, `.fds` | No | Experimental, see below | `transducin convert` |
+| Zeiss Cirrus HD-OCT | `.EX.DCM`, PDF report | `.EX.DCM` only | Yes | `transducin watch` |
+| Bioptigen / Leica | `.OCT` | Yes, uncalibrated | No | `python -m transducin.boct_converter` |
 
 ## Demo
 
@@ -34,9 +53,16 @@ Mapas generados a partir de los contornos del fabricante en el archivo público 
 - [x] Cirrus PDF export: Macular Thickness OU, ONH+RNFL OU, Ganglion Cell OU (mGCIPL mínimo)
 - [x] PTS 925Wi Optopol (perimetría): DICOM Secondary Capture (Modality OPV) con PDF embebido
 
-### v1.2 — Pendiente
+### v1.2.0 — Disponible
 
-- [x] Heidelberg Spectralis `.e2e` y Topcon `.fda` con lectores propios (sin oct-converter); Bioptigen `.OCT` vía oct-converter opcional
+- [x] Comando `transducin convert`: conversión local, sin PACS, sin red y sin NOEL ID
+- [x] Heidelberg Spectralis `.e2e` (imágenes y mediciones) con lector propio
+- [x] Topcon `.fda`: solo mediciones y solo en algunos archivos, experimental
+- [x] Bioptigen `.OCT` vía oct-converter opcional
+
+### Pendiente
+
+- [ ] Imágenes DICOM de Topcon
 - [ ] SR campo visual TID 6002 (Supplement 247 — esperando highdicom [#406](https://github.com/ImagingDataCommons/highdicom/issues/406))
 - [ ] Migración SR OCT a DICOM Supplement 247 TID 6001–6007
 - [ ] Desencriptado PATIENT.DAT Revo FC130 (requiere key del vendor o ingeniería inversa)
@@ -85,9 +111,9 @@ input/REVO/*.opt                input/CIRRUS/*.EX.DCM
 |---|---|---|---|
 | Optopol | Revo FC130 | `.opt` | B-scans + SLO/ENFACE/ANGPRV + ETDRS + mRNFL + mGCIPL + biometría MYOPI |
 | Carl Zeiss Meditec | Cirrus HD-OCT | `.ex.dcm` | CMT/RNFL/GCL desde tags privados `(0073,xxxx)` + SR TID 1500 |
-| Bioptigen / Leica | varios | `.OCT` | Optional: requires oct-converter (not installed by default) |
-| Topcon | DRI OCT Triton/Atlantis | `.fds`, `.fda` | `.fda` supported (own reader, no oct-converter) |
-| Heidelberg Engineering | Spectralis | `.e2e` | Supported: measurements + DICOM images (own reader, no oct-converter) |
+| Bioptigen / Leica | varios | `.OCT` | Opcional: requiere `oct-converter`, que no se instala por defecto |
+| Topcon | 3D OCT, DRI OCT | `.fda`, `.fds` | Experimental: sin imágenes, y mediciones solo si las capas traen nombres conocidos (el ejemplo público del 3D OCT-1000 no da ninguna). `.fds` sin probar con archivos reales |
+| Heidelberg Engineering | Spectralis | `.e2e` | Imágenes y mediciones (lector propio); sin PixelSpacing en mm |
 
 ## Tipos de scan soportados (Revo FC130)
 
@@ -185,7 +211,7 @@ git clone https://github.com/oftalmos-org/transducin.git
 cd transducin
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e .
+pip install -e ".[dev]"
 ```
 
 ### Producción — Oracle Linux 9 / RHEL 9
@@ -219,6 +245,10 @@ journalctl -fu transducin
 ## Uso
 
 ```bash
+# Convertir un archivo o una carpeta en este equipo (no mueve ni cambia los originales)
+transducin convert archivo.opt -o convertidos/
+transducin convert carpeta/ -o convertidos/ --patient-id ESTUDIO-01
+
 # Watcher producción
 python -m transducin.hot_folder_watcher \
     --watch input/REVO \
@@ -232,9 +262,6 @@ python -m transducin.hot_folder_watcher \
     --output Output \
     --no-cstore \
     --process-existing
-
-# Convertir .opt Revo a DICOM directamente (B-scans + imágenes en-face)
-python -m transducin.revo_opt_reader input/REVO/archivo.opt -o Output/
 
 # Verificar SR generado
 python transducin/verify_sr.py Output/sr/archivo_SR.dcm
@@ -290,6 +317,7 @@ El watcher acepta configuración vía variables de entorno o argumentos CLI:
 
 | Versión | Descripción |
 |---|---|
+| **1.2.0** | Comando `transducin convert`, Spectralis `.e2e`, mediciones de Topcon `.fda` (experimental), topografía y biometría del Revo, y códigos del SR corregidos. Cambian códigos y valores: ver [CHANGELOG](CHANGELOG.md) |
 | **1.0.0** | Primera versión pública. Pipeline Revo FC130 completo (B-scans, SLO, ENFACE, ANGPRV, OCTA_MIP). Extracción clínica: CMT, ETDRS 9 sectores, pRNFL, mRNFL, mGCIPL, biometría, C/D ratio. SR TID 1500/1501 con anatomic context. Cirrus HD-OCT `.EX.DCM` tags privados + SR vendor-aware. Cirrus PDF OCR. PTS 925Wi perimetría. Protocolo NOEL PatientID. |
 
 ## Estructura del repositorio
@@ -297,6 +325,7 @@ El watcher acepta configuración vía variables de entorno o argumentos CLI:
 ```
 Transducin/
 ├── transducin/              # Módulos propios RetinaOS
+│   ├── cli.py               # Comando transducin
 │   ├── noel_id.py
 │   ├── clinical_data.py
 │   ├── opt_extractor.py
@@ -344,7 +373,6 @@ Si usa Transducin en investigación, cite el artículo:
 
 Apache 2.0 — Copyright (c) 2026 Jesús Noel Jaurrieta Hinojos. Ver [LICENSE](LICENSE).
 
-> Multi-vendor support (Heidelberg, Topcon, Bioptigen) planned for v1.2 via
-> [oct-converter](https://github.com/marksgraham/OCT-Converter) as an optional dependency.
->
-> SOCT documentation available from Optopol Technology upon request.
+Los lectores de Heidelberg y Topcon incluyen código de [OCT-Converter](https://github.com/marksgraham/OCT-Converter) (MIT). Ver [NOTICE](NOTICE) y [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
+
+SOCT documentation available from Optopol Technology upon request.

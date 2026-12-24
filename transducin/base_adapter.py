@@ -31,7 +31,7 @@ class DeviceAdapter(ABC):
     @property
     @abstractmethod
     def vendor(self) -> str:
-        """Nombre legible del fabricante / modelo, ej. 'Optovue Revo FC130'."""
+        """Nombre legible del fabricante / modelo, ej. 'Optopol Revo FC130'."""
 
     @property
     @abstractmethod

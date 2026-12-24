@@ -112,7 +112,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 app = FastAPI(
     title="Transducin API",
-    version="1.1.0",
+    version="1.2.0",
     description="Consulta clínica OCT desde Orthanc + almacenamiento con pgvector.",
     lifespan=lifespan,
 )

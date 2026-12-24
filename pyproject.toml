@@ -1,18 +1,18 @@
 # pyproject.toml
 
 [build-system]
-requires      = ["setuptools>=61.0.0", "wheel"]
+requires      = ["setuptools>=77.0.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "transducin"
-version = "1.1.0"
+version = "1.2.0"
 description = "Pipeline multivendor OCT → DICOM + SR TID 1500 + C-STORE para RetinaOS."
 readme = "README.md"
 authors = [{ name = "Noel Jaurrieta", email = "noel@oftalmos.org" }]
-license = { file = "LICENSE" }
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.txt"]
 classifiers = [
-    "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
@@ -20,7 +20,7 @@ classifiers = [
 keywords = ["oct", "dicom", "ophthalmology", "retina", "revo", "cirrus", "orthanc"]
 dependencies = [
     # Transducin core
-    "pydicom>=3.0.1",
+    "pydicom>=3.0.1,<4",
     "highdicom>=0.27.0",
     "numpy>=1.24.0",
     "pynetdicom>=2.0.0",
@@ -43,6 +43,12 @@ dependencies = [
 ]
 requires-python = ">=3.11"
 
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio", "ruff", "build"]
+
+[project.scripts]
+transducin = "transducin.cli:main"
+
 [project.urls]
 Homepage = "https://github.com/oftalmos-org/transducin"
 
@@ -50,6 +56,9 @@ Homepage = "https://github.com/oftalmos-org/transducin"
 where = [""]
 include = ["transducin*"]
 exclude= ["my_example_volumes*"]
+
+[tool.setuptools.package-data]
+transducin = ["web/*.html"]
 
 [tool.pytest.ini_options]
 markers = [
@@ -71,7 +80,7 @@ ignore = [
 ]
 
 [tool.bumpver]
-current_version = "1.1.0"
+current_version = "1.2.0"
 version_pattern = "MAJOR.MINOR.PATCH"
 commit_message = "bump version {old_version} -> {new_version}"
 commit = true
@@ -88,4 +97,10 @@ push = false
 ]
 "transducin/api.py" = [
     'version="{version}"',
+]
+"transducin/web/index.html" = [
+    'v{version}',
+]
+"CITATION.cff" = [
+    'version: {version}',
 ]

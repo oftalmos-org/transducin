@@ -1,0 +1,43 @@
+name: Release
+
+# On a version tag: test, build the wheel and sdist, try the wheel in a clean
+# environment and publish a GitHub Release with both files attached.
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Check that the tag matches the package version
+        run: |
+          version=$(sed -nE 's/^__version__ = "(.*)"$/\1/p' transducin/__init__.py)
+          test "v$version" = "$GITHUB_REF_NAME"
+      - name: Tests
+        run: |
+          sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr
+          pip install -e ".[dev]"
+          pytest tests/ -q
+      - name: Build
+        run: python -m build
+      - name: Try the wheel in a clean environment
+        run: |
+          python -m venv /tmp/clean
+          /tmp/clean/bin/pip install dist/*.whl
+          cd /tmp && /tmp/clean/bin/transducin convert \
+            "$GITHUB_WORKSPACE/tests/fixtures/synthetic_macular.opt" -o /tmp/out
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v v="${GITHUB_REF_NAME#v}" \
+            '/^## \[/ {on = index($0, "## [" v "]") == 1; next} /^---$/ {next} on' CHANGELOG.md > /tmp/notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Transducin ${GITHUB_REF_NAME#v}" --notes-file /tmp/notes.md --verify-tag
