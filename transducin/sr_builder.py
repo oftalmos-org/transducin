@@ -969,7 +969,8 @@ def build_sr(
     sr.PatientName = _to_dicom_pn(data.patient_name) or data.noel_id
     # Fecha de nacimiento: solo de datos de origen o de un NOEL válido (ADR-026).
     sr.PatientBirthDate = data.patient_dob or dob_from_noel(data.noel_id)
-    sr.StudyDate = data.study_date or now.strftime("%Y%m%d")
+    # Sin fecha en los datos rige la de la imagen, aunque esté vacía: comparten estudio.
+    sr.StudyDate = data.study_date or ref_ds.get("StudyDate", "")
     sr.StudyDescription = study_description_label(data.study_type, data.laterality)
     sr.ContentDate = now.strftime("%Y%m%d")
     sr.ContentTime = now.strftime("%H%M%S.%f")

@@ -16,7 +16,8 @@ authors:
     family-names: Palomares Ordoñez
     affiliation: Centro de Retina Médica y Quirúrgica, Querétaro, México
     orcid: "https://orcid.org/0000-0002-7122-4875"
-version: 1.0.0
+version: 1.2.0
+date-released: "2026-12-24"
 abstract: >-
   Multivendor OCT to DICOM conversion pipeline supporting
   Optopol Revo FC130 and Carl Zeiss Meditec Cirrus devices.

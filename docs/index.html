@@ -206,8 +206,8 @@
     <h1>OCT instruments →<br><em>DICOM SR</em> in seconds</h1>
     <p class="hero-sub">
       Transducin converts proprietary ophthalmic OCT files into standard
-      DICOM Structured Reports (TID 1500), stores them in an Orthanc PACS,
-      and pushes measurements to your EHR automatically.
+      DICOM images and Structured Reports (TID 1500). It can also watch a folder,
+      store the results in an Orthanc PACS and notify your EHR. Research use only; not a medical device.
     </p>
     <div class="hero-buttons">
       <a class="btn btn-primary" href="#quickstart">Get started</a>
@@ -218,43 +218,44 @@
   <!-- Devices -->
   <section id="devices">
     <h2>Device support</h2>
-    <p>Transducin converts proprietary OCT formats to DICOM SR TID&nbsp;1500. Supported instruments:</p>
+    <p>What each format gives you in version 1.2.0:</p>
     <div class="device-grid">
       <div class="device-card">
-        <div class="vendor">Nidek / Optovue</div>
-        <div class="model">Avanti RTVue XR</div>
-        <span class="status supported">✓ Supported</span>
-      </div>
-      <div class="device-card">
-        <div class="vendor">Nidek / Optovue</div>
-        <div class="model">iVue / AngioVue</div>
-        <span class="status supported">✓ Supported</span>
+        <div class="vendor">Optopol</div>
+        <div class="model">Revo FC130 (.opt)</div>
+        <span class="status supported">Images + measurements</span>
       </div>
       <div class="device-card">
         <div class="vendor">Zeiss</div>
-        <div class="model">Cirrus HD-OCT</div>
-        <span class="status supported">✓ Supported</span>
+        <div class="model">Cirrus HD-OCT (.EX.DCM, PDF)</div>
+        <span class="status supported">Images + measurements</span>
       </div>
       <div class="device-card">
         <div class="vendor">Heidelberg</div>
         <div class="model">Spectralis (.e2e)</div>
-        <span class="status v2">v2.0 — beta</span>
+        <span class="status supported">Images + measurements</span>
       </div>
       <div class="device-card">
         <div class="vendor">Topcon</div>
-        <div class="model">DRI OCT Triton (.fda/.fds)</div>
-        <span class="status v2">v2.0 — beta</span>
+        <div class="model">3D OCT, DRI OCT (.fda)</div>
+        <span class="status v2">Experimental: measurements, some files only</span>
       </div>
     </div>
     <p style="font-size:12px;color:var(--muted);margin-top:10px;">
-      <strong>Beta devices</strong> — readers vendorized; no sample files used for automated CI yet.
-      Contributions of anonymized .e2e / .fda test files welcome.
+      Spectralis images carry no spacing in millimetres. Cirrus PDF reports give measurements only.
+      Topcon measurements need layer lines with known names; the public 3D OCT-1000 sample gives none.
     </p>
   </section>
 
   <!-- Quickstart -->
   <section id="quickstart">
     <h2>Quickstart</h2>
+    <h3>Convert files on your computer</h3>
+    <p>Needs Python 3.11 or later. The originals are not changed and nothing is uploaded. The output is not anonymised.</p>
+    <pre>pip install https://github.com/oftalmos-org/transducin/releases/download/v1.2.0/transducin-1.2.0-py3-none-any.whl
+transducin convert scan.opt -o converted/</pre>
+    <br>
+    <h3>Run it as a service with Orthanc</h3>
     <div class="steps">
       <div class="step">
         <div class="step-num"></div>
@@ -271,7 +272,7 @@ cp .env.example .env
         <div class="step-num"></div>
         <div class="step-body">
           <h3>Start with Docker Compose</h3>
-          <p>Spins up Transducin API + hot-folder watcher. Orthanc is assumed to be running separately.</p>
+          <p>Starts Orthanc, the Transducin API and the hot-folder watcher. The API has no authentication, so it only listens on this computer by default.</p>
           <pre>docker compose up -d</pre>
         </div>
       </div>

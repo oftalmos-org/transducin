@@ -4,7 +4,7 @@
 # Para NAS ARM64 (e.g. DS923+): usar --platform linux/arm64 en docker build
 #
 # Build:
-#   docker build -f deploy/Dockerfile -t transducin:1.1.0 .
+#   docker build -f deploy/Dockerfile -t transducin:1.2.0 .
 #
 # Run en Synology Container Manager:
 #   Volumen 1: /data/input/raw → /data/input/CZM (read-only, configure via OCT_BACKUP_PATH)
@@ -40,7 +40,7 @@ RUN useradd --system --no-create-home --shell /bin/false transducin
 WORKDIR /app
 
 # Copiar solo pyproject.toml primero para cachear pip install
-COPY pyproject.toml ./
+COPY pyproject.toml README.md LICENSE NOTICE THIRD_PARTY_LICENSES.txt ./
 
 # Instalar dependencias + opencv-python-headless (sin GUI, más ligero en contenedor)
 RUN pip install --no-cache-dir --upgrade pip \

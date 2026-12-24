@@ -1005,11 +1005,9 @@ def main() -> None:
         help="Orthanc REST API port (default: env ORTHANC_HTTP_PORT o 8042)",
     )
     parser.add_argument(
-        "--orthanc-user", default=None, help="Orthanc REST user (default: env ORTHANC_HTTP_USER o 'ojos')"
+        "--orthanc-user", default=None, help="Orthanc REST user (default: env ORTHANC_HTTP_USER u 'orthanc')"
     )
-    parser.add_argument(
-        "--orthanc-pass", default=None, help="Orthanc REST password (default: env ORTHANC_HTTP_PASS o 'ojos')"
-    )
+    parser.add_argument("--orthanc-pass", default=None, help="Orthanc REST password (default: env ORTHANC_HTTP_PASS)")
     parser.add_argument("--orthanc-aet", default=None, help="Orthanc AE Title (default: env ORTHANC_AET o ORTHANC)")
     args = parser.parse_args()
 

@@ -42,17 +42,17 @@ services:
     container_name: transducin-api
     restart: unless-stopped
     ports:
-      - "${TRANSDUCIN_API_PORT:-8004}:8004"
+      - "${TRANSDUCIN_API_BIND:-127.0.0.1}:${TRANSDUCIN_API_PORT:-8004}:8004"  # sin autenticación: solo este equipo
     env_file: .env
     environment:
       ORTHANC_HTTP_HOST: orthanc
       ORTHANC_HTTP_PORT: "8042"
-    command: ["python", "-m", "transducin.api"]
+    entrypoint: ["python", "-m", "transducin.api"]  # la imagen arranca el watcher por defecto
     depends_on:
       orthanc:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8004/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8004/health', timeout=4)"]
       interval: 20s
       timeout: 5s
       retries: 3
@@ -70,7 +70,7 @@ services:
       ORTHANC_HOST: orthanc
       ORTHANC_PORT: "4242"
     volumes:
-      - ./input:/data/input:ro        # OCT files dropped here (read-only)
+      - ./input:/data/input           # OCT files dropped here (moved to processed/ when done)
       - ./output:/data/output         # Generated DICOM SRs
       - ./logs:/var/log/transducin
     command:

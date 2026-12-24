@@ -1,7 +1,7 @@
 # transducin/adapters/revo.py
 # SPDX-License-Identifier: Apache-2.0
 #
-# DeviceAdapter para Optovue / Nidek Revo FC130 — archivos .opt
+# DeviceAdapter para Optopol Revo FC130 — archivos .opt
 
 from __future__ import annotations
 
@@ -16,11 +16,11 @@ _NOEL_STEM_RE = re.compile(r"^([A-Z]{4}\d{8})_")
 
 
 class RevoOptAdapter(DeviceAdapter):
-    """Adaptador para archivos .opt del Optovue / Nidek Revo FC130."""
+    """Adaptador para archivos .opt del Optopol Revo FC130."""
 
     @property
     def vendor(self) -> str:
-        return "Optovue / Nidek Revo FC130"
+        return "Optopol Revo FC130"
 
     @property
     def extensions(self) -> frozenset[str]:
